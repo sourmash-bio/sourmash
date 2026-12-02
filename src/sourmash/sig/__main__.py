@@ -1051,7 +1051,6 @@ def ingest(args):
         for filename in args.filenames:
             with open(filename, newline="") as csv_fp:
                 reader = csv.reader(csv_fp)
-                siglist = []
                 for row in reader:
                     hashfn = row[0]
                     hashseed = int(row[1])
