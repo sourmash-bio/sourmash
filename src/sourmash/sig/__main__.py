@@ -405,7 +405,8 @@ def overlap(args):
     jaccard = sig1.jaccard(sig2)
 
     # --- conditional containment info ---
-    if sig1.minhash.scaled > 0 and sig2.minhash.scaled > 0:
+    both_scaled = sig1.minhash.scaled > 0 and sig2.minhash.scaled > 0
+    if both_scaled:
         cont1 = sig1.contained_by(sig2)
         cont2 = sig2.contained_by(sig1)
 
@@ -471,14 +472,18 @@ total (union):               {num_union}
         angular_similarity = sig1.angular_similarity(sig2)
         sum_hashes1 = sum(sig1.minhash.hashes.values())
         sum_hashes2 = sum(sig2.minhash.hashes.values())
-        weighted_containment1 = sig1.contained_by_weighted(sig2)
-        weighted_containment2 = sig2.contained_by_weighted(sig1)
         abundance_info = f"""\
 --- Abundance-weighted similarity: ---
 angular similarity:          {angular_similarity:.5f}
+"""
+        if both_scaled:
+            weighted_containment1 = sig1.contained_by_weighted(sig2)
+            weighted_containment2 = sig2.contained_by_weighted(sig1)
+            abundance_info += f"""\
 first contained in second (weighted): {weighted_containment1:.5f}
 second contained in first (weighted): {weighted_containment2:.5f}
-
+"""
+        abundance_info += f"""
 number of hashes in first (weighted): {sum_hashes1}
 number of hashes in second (weighted): {sum_hashes2}
     """
