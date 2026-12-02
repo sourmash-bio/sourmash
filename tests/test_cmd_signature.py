@@ -4115,6 +4115,21 @@ def test_import_export_2(c):
     assert imported.minhash == compare.minhash
 
 
+def test_sig_ingest_multiple_csv_files(runtmp):
+    first = _write_file(
+        runtmp, "first.csv", ["murmur64,42,31,a,11 12", "murmur64,42,31,b,21 22"]
+    )
+    second = _write_file(runtmp, "second.csv", ["murmur64,42,31,c,31 32"])
+
+    runtmp.sourmash("sig", "ingest", "--csv", first, second)
+    sigs = load_signatures_from_json(runtmp.last_result.out)
+    assert sorted((s.filename, sorted(s.minhash.hashes)) for s in sigs) == [
+        ("a", [11, 12]),
+        ("b", [21, 22]),
+        ("c", [31, 32]),
+    ]
+
+
 def test_import_mash_csv_to_sig(runtmp):
     # test copied over from 'sourmash import_csv'.
     testdata1 = utils.get_test_data("short.fa.msh.dump")
