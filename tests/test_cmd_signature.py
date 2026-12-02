@@ -4050,6 +4050,23 @@ def test_sig_overlap_abund(runtmp):
     assert "number of hashes in second (weighted): 5433" in out
 
 
+def test_sig_overlap_num_abund(runtmp):
+    mh = sourmash.MinHash(50, 31, track_abundance=True)
+    mh.set_abundances({11: 3, 12: 4})
+    path = runtmp.output("num-abund.sig")
+    with open(path, "wb") as fp:
+        save_signatures_to_json([sourmash.SourmashSignature(mh)], fp)
+
+    runtmp.sourmash("sig", "overlap", path, path)
+    out = runtmp.last_result.out
+    assert "angular similarity:          1.00000" in out
+    assert "number of hashes in common:  2" in out
+    assert "number of hashes in first (weighted): 7" in out
+    assert "number of hashes in second (weighted): 7" in out
+    assert "containment and ANI not available" in out
+    assert "contained in second (weighted)" not in out
+
+
 def test_sig_overlap_num(runtmp):
     # test sig overlap with num signatures
     c = runtmp
@@ -4064,8 +4081,8 @@ def test_sig_overlap_num(runtmp):
     assert "89dc40f63698afbf06e3db9d3c9c3dd8" in out
 
     assert "jaccard similarity:          0.35000" in out
-    assert "containment and ANI not available (signatures are not scaled)"
-    assert "number of hashes in common:  247"
+    assert "containment and ANI not available" in out
+    assert "number of hashes in common:  247" in out
 
 
 @utils.in_tempdir
