@@ -1773,6 +1773,24 @@ def test_fromfile_dna(runtmp):
     assert "** 1 total requested; output 1, skipped 0" in runtmp.last_result.err
 
 
+def test_fromfile_dna_progress(runtmp):
+    # does fromfile report overall progress as signatures are built?
+    test_inp = utils.get_test_data("sketch_fromfile")
+    shutil.copytree(test_inp, runtmp.output("sketch_fromfile"))
+
+    runtmp.sourmash(
+        "sketch",
+        "fromfile",
+        "sketch_fromfile/salmonella.csv",
+        "-o",
+        "out.zip",
+        "-p",
+        "dna",
+    )
+
+    assert "... 1/1 signatures built (100.0%)" in runtmp.last_result.err
+
+
 def test_fromfile_skipm1n3(runtmp):
     # does it run? yes, hopefully.
     test_inp = utils.get_test_data("sketch_fromfile")
