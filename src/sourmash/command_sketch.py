@@ -345,6 +345,8 @@ def _compute_sigs(to_build, output, *, check_sequence=False):
     "actually build the signatures in 'to_build' and output them to 'output'"
     save_sigs = sourmash_args.SaveSignaturesToLocation(output)
     save_sigs.open()
+    total_sigs = sum(len(param_objs) for param_objs in to_build.values())
+    done_sigs = 0
 
     for (name, filename), param_objs in to_build.items():
         assert param_objs
@@ -368,7 +370,6 @@ def _compute_sigs(to_build, output, *, check_sequence=False):
             input_is_protein = not is_dna
 
             # read sequence records & sketch
-            notify(f"... reading sequences from {filename}")
             for n, record in enumerate(screed_iter):
                 if n % 10000 == 0 and n:
                     notify("\r...{} {}", filename, n, end="")
@@ -386,8 +387,10 @@ def _compute_sigs(to_build, output, *, check_sequence=False):
             for sig in sigs:
                 save_sigs.add(sig)
 
+            done_sigs += len(sigs)
             notify(
-                f"calculated {len(sigs)} signatures for {n + 1} sequences in {filename}"
+                f"... {done_sigs}/{total_sigs} signatures built ({done_sigs / total_sigs:.1%})",
+                end="\r",
             )
 
     save_sigs.close()
