@@ -128,7 +128,7 @@ pub trait RevIndexOps {
 
     fn convert(&self, output_db: RevIndex) -> Result<()>;
 
-    fn check(&self, quick: bool) -> DbStats;
+    fn check(&self, quick: bool) -> Result<DbStats>;
 
     fn gather(
         &self,
@@ -531,7 +531,7 @@ fn stats_for_cf(
     n_datasets: usize,
     deep_check: bool,
     quick: bool,
-) -> DbStats {
+) -> Result<DbStats> {
     use byteorder::ReadBytesExt;
     use histogram::Histogram;
 
@@ -546,8 +546,8 @@ fn stats_for_cf(
     let mut failed_keys = HashSet::new();
 
     for result in iter {
-        let (key, value) = result.unwrap();
-        let k = (&key[..]).read_u64::<LittleEndian>().unwrap();
+        let (key, value) = result?;
+        let k = (&key[..]).read_u64::<LittleEndian>()?;
         kcount += key.len();
 
         //println!("Saw {} {:?}", k, Datasets::from_slice(&value));
@@ -568,14 +568,14 @@ fn stats_for_cf(
         //println!("Saw {} {:?}", k, value);
     }
 
-    DbStats {
+    Ok(DbStats {
         total_datasets: datasets.len(),
         total_keys: kcount / 8,
         kcount,
         vcount,
         vcounts,
         failed_keys,
-    }
+    })
 }
 
 #[cfg(test)]
@@ -1479,7 +1479,7 @@ mod test {
             let res = index.counter_for_query(&query, None);
             assert!(matches!(res, Err(ref e) if is_expected_error(e)));
 
-            let stats = index.check(false);
+            let stats = index.check(false)?;
             assert!(stats.failed_keys().contains(&failed_hash));
         }
 

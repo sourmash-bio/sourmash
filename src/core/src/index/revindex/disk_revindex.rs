@@ -24,7 +24,7 @@ use crate::prelude::*;
 use crate::sketch::Sketch;
 use crate::sketch::minhash::KmerMinHash;
 use crate::storage::{
-    InnerStorage, RocksDBStorage, Storage,
+    InnerStorage, RocksDBStorage, Storage, StorageError,
     rocksdb::{ALL_CFS, DB, HASHES, METADATA, cf_descriptors, db_options},
 };
 
@@ -55,12 +55,12 @@ pub(crate) fn merge_datasets(
     operands: &MergeOperands,
 ) -> Option<Vec<u8>> {
     let mut datasets = match existing_val {
-        Some(val) => Datasets::from_slice(val).expect("cannot unpack slice"),
+        Some(val) => Datasets::from_slice(val).ok()?,
         None => Default::default(),
     };
 
     for op in operands {
-        let new_vals = Datasets::from_slice(op).unwrap();
+        let new_vals = Datasets::from_slice(op).ok()?;
         datasets.union(new_vals);
     }
     // TODO: optimization! if nothing changed, skip as_bytes()
@@ -191,7 +191,7 @@ impl DiskRevIndex {
             // try to parse all values, in case any error is found
             // record what is the key (hash)
             info!("Iterating over DB to collect failing hashes");
-            let stats = stats_for_cf(db.db.clone(), HASHES, db.collection.len(), true, false);
+            let stats = stats_for_cf(db.db.clone(), HASHES, db.collection.len(), true, false)?;
 
             // pre-allocate a {hash, datasets} map to populate later
             let failed_hashes = dashmap::DashMap::<HashIntoType, Datasets>::from_iter(
@@ -288,10 +288,20 @@ impl DiskRevIndex {
     ) -> Result<CollectionSet> {
         let cf_metadata = db.cf_handle(METADATA).unwrap();
 
-        let rdr = db.get_cf(&cf_metadata, VERSION)?.unwrap();
-        assert_eq!(rdr[0], DB_VERSION);
+        let Some(rdr) = db.get_cf(&cf_metadata, VERSION)? else {
+            return Err(StorageError::MissingIndexVersion(db.path().display().to_string()).into());
+        };
+        if rdr.first() != Some(&DB_VERSION) {
+            return Err(StorageError::UnsupportedIndexVersion {
+                found: rdr.first().copied().unwrap_or_default(),
+                supported: &[DB_VERSION],
+            }
+            .into());
+        }
 
-        let rdr = db.get_cf(&cf_metadata, MANIFEST)?.unwrap();
+        let rdr = db
+            .get_cf(&cf_metadata, MANIFEST)?
+            .ok_or_else(|| StorageError::MissingIndexManifest(db.path().display().to_string()))?;
         let manifest = Manifest::from_reader(&rdr[..])?;
 
         let spec = match storage_spec {
@@ -402,9 +412,9 @@ impl RevIndexOps for DiskRevIndex {
             .db
             .multi_get_cf(hashes_iter)
             .into_iter()
-            .filter_map(|r| r.ok().unwrap_or(None))
+            .filter_map(|r| r.transpose())
             .map(|raw_datasets| {
-                let new_vals = Datasets::from_slice(&raw_datasets)?
+                let new_vals = Datasets::from_slice(&raw_datasets?)?
                     .ensure_in_manifest(self.collection.len())?;
 
                 // filter against picklist if need be.
@@ -446,15 +456,24 @@ impl RevIndexOps for DiskRevIndex {
         let mut query_colors: QueryColors = Default::default();
         let mut counter: SigCounter = Default::default();
 
+        let values = self
+            .db
+            .multi_get_cf(hashes_iter)
+            .into_iter()
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+
         info!("Building hash_to_color and query_colors");
         let hash_to_color = query
             .iter_mins()
-            .zip(self.db.multi_get_cf(hashes_iter))
-            .filter_map(|(k, r)| {
-                let raw: Option<Vec<u8>> = r.ok().unwrap_or(None);
-
+            .zip(values)
+            .filter_map(|(k, raw)| {
                 if let Some(r) = raw {
-                    let mut new_vals = Datasets::from_slice(&r).unwrap();
+                    let mut new_vals = match Datasets::from_slice(&r)
+                        .and_then(|v| v.ensure_in_manifest(self.collection.len()))
+                    {
+                        Ok(v) => v,
+                        Err(e) => return Some(Err(e)),
+                    };
 
                     // filter by picklist?
                     if let Some(pl) = &picklist {
@@ -471,7 +490,7 @@ impl RevIndexOps for DiskRevIndex {
                             .entry(color)
                             .or_insert_with(|| new_vals.clone());
                         counter.update(new_vals);
-                        Some((*k, color))
+                        Some(Ok((*k, color)))
                     } else {
                         None
                     }
@@ -479,7 +498,7 @@ impl RevIndexOps for DiskRevIndex {
                     None
                 }
             })
-            .collect();
+            .collect::<Result<_>>()?;
 
         Ok(CounterGather {
             counter,
@@ -627,7 +646,7 @@ impl RevIndexOps for DiskRevIndex {
         Ok(module::RevIndex::Disk(self))
     }
 
-    fn check(&self, quick: bool) -> DbStats {
+    fn check(&self, quick: bool) -> Result<DbStats> {
         stats_for_cf(self.db.clone(), HASHES, self.collection.len(), true, quick)
     }
 
@@ -641,7 +660,7 @@ impl RevIndexOps for DiskRevIndex {
     fn flush(&self) -> Result<()> {
         self.db.flush_wal(true)?;
 
-        for cf_name in [HASHES, METADATA] {
+        for cf_name in ALL_CFS {
             let cf = self.db.cf_handle(cf_name).unwrap();
             self.db.flush_cf(&cf)?;
         }
@@ -775,5 +794,240 @@ impl RevIndexOps for DiskRevIndex {
             .collect::<Result<_>>()?;
 
         Ok(results)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use camino::Utf8PathBuf as PathBuf;
+    use tempfile::TempDir;
+
+    use super::*;
+    use crate::collection::Collection;
+    use crate::index::revindex::{RevIndex, prepare_query};
+    use crate::selection::Selection;
+
+    fn gather_selection() -> Selection {
+        Selection::builder().ksize(21).scaled(10000).build()
+    }
+
+    /// prepare a collection with the 12 gather test genomes
+    fn gather_collection() -> Result<CollectionSet> {
+        let mut basedir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        basedir.push("../../tests/test-data/gather/");
+        let paths: Vec<PathBuf> = std::fs::read_dir(&basedir)?
+            .map(|e| PathBuf::from_path_buf(e.unwrap().path()).unwrap())
+            .filter(|p| p.as_str().ends_with("_genomic.fna.gz.sig"))
+            .collect();
+        Collection::from_paths(&paths)?
+            .select(&gather_selection())?
+            .try_into()
+    }
+
+    fn combined_query() -> Result<KmerMinHash> {
+        let mut path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        path.push("../../tests/test-data/gather/combined.sig");
+        let sig = Signature::from_path(path)?.swap_remove(0);
+        Ok(prepare_query(sig, &gather_selection()).expect("no matching sketch"))
+    }
+
+    /// Damage one byte in every 4 KiB of the data region of the largest SST.
+    /// The index and the footer stay intact.
+    fn damage_largest_sst(path: &Path) -> Result<()> {
+        let largest = std::fs::read_dir(path)?
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|x| x == "sst"))
+            .max_by_key(|p| std::fs::metadata(p).unwrap().len())
+            .expect("the index has an SST file");
+        let mut bytes = std::fs::read(&largest)?;
+        let data_end = bytes.len() * 8 / 10;
+        for at in (100..data_end).step_by(4096) {
+            bytes[at] ^= 0xFF;
+        }
+        std::fs::write(&largest, bytes)?;
+        Ok(())
+    }
+
+    /// Build the three-genome index of `disk_revindex_index` at `path`.
+    fn build_small_index(path: &Path) -> Result<()> {
+        let mut basedir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        basedir.push("../../tests/test-data/scaled/");
+        let siglist: Vec<_> = (10..=12)
+            .map(|i| basedir.join(format!("genome-s{i}.fa.gz.sig")))
+            .collect();
+        let selection = Selection::builder().ksize(31).scaled(10000).build();
+        let collection = Collection::from_paths(&siglist)?.select(&selection)?;
+        RevIndex::create(path, collection.try_into()?)?;
+        Ok(())
+    }
+
+    /// Open the index database without the RevIndex checks, and change it.
+    fn change_db(path: &Path, change: impl FnOnce(&DB)) {
+        let db = DB::open_cf_descriptors(&db_options(), path, cf_descriptors()).unwrap();
+        change(&db);
+    }
+
+    #[test]
+    fn disk_revindex_rejects_unknown_version() -> Result<()> {
+        let output = TempDir::new()?;
+        build_small_index(output.path())?;
+        change_db(output.path(), |db| {
+            let cf = db.cf_handle(METADATA).unwrap();
+            db.put_cf(&cf, VERSION, [9u8]).unwrap();
+        });
+        let Err(err) = RevIndex::open(output.path(), true, None) else {
+            panic!("an unknown version must not open");
+        };
+        assert!(
+            err.to_string().contains("version 9 is not supported"),
+            "{err}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn disk_revindex_rejects_missing_version() -> Result<()> {
+        let output = TempDir::new()?;
+        build_small_index(output.path())?;
+        change_db(output.path(), |db| {
+            let cf = db.cf_handle(METADATA).unwrap();
+            db.delete_cf(&cf, VERSION).unwrap();
+        });
+        let Err(err) = RevIndex::open(output.path(), true, None) else {
+            panic!("an index without a version must not open");
+        };
+        assert!(err.to_string().contains("has no format version"), "{err}");
+        Ok(())
+    }
+
+    #[test]
+    fn open_refuses_an_index_without_a_manifest() -> Result<()> {
+        let output = TempDir::new()?;
+        build_small_index(output.path())?;
+        change_db(output.path(), |db| {
+            let cf = db.cf_handle(METADATA).unwrap();
+            db.delete_cf(&cf, MANIFEST).unwrap();
+        });
+        for read_only in [true, false] {
+            let Err(err) = RevIndex::open(output.path(), read_only, None) else {
+                panic!("an index without a manifest must not open");
+            };
+            assert!(err.to_string().contains("manifest"), "{err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn query_reports_a_damaged_block() -> Result<()> {
+        let dir = TempDir::new()?;
+        let path = dir.path().join("index");
+        DiskRevIndex::create(path.as_path().try_into().unwrap(), gather_collection()?)?;
+        damage_largest_sst(&path)?;
+
+        let index = RevIndex::open(path.as_path(), true, None)?;
+        let query = combined_query()?;
+        assert!(index.counter_for_query(&query, None).is_err());
+        assert!(index.prepare_gather_counters(&query, None).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn query_reports_a_value_that_does_not_decode() -> Result<()> {
+        let dir = TempDir::new()?;
+        let path = dir.path().join("index");
+        let RevIndex::Disk(index) =
+            DiskRevIndex::create(path.as_path().try_into().unwrap(), gather_collection()?)?
+        else {
+            panic!("create gives a disk index");
+        };
+        let query = combined_query()?;
+        let cf = index.db.cf_handle(HASHES).unwrap();
+        let key = query.mins()[0].to_le_bytes();
+        assert!(
+            index.db.get_cf(&cf, key)?.is_some(),
+            "the query hash is in the index"
+        );
+        index.db.put_cf(&cf, key, [1u8, 2, 3])?;
+
+        assert!(index.counter_for_query(&query, None).is_err());
+        assert!(index.prepare_gather_counters(&query, None).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn merge_of_a_bad_value_gives_an_error() -> Result<()> {
+        let dir = TempDir::new()?;
+        let mut opts = db_options();
+        opts.create_if_missing(true);
+        opts.create_missing_column_families(true);
+        let db = DB::open_cf_descriptors(&opts, dir.path(), cf_descriptors())?;
+        let cf = db.cf_handle(HASHES).unwrap();
+        db.put_cf(&cf, b"key", [1u8, 2, 3])?;
+        db.merge_cf(&cf, b"key", Datasets::new(&[7]).as_bytes().unwrap())?;
+        assert!(db.get_cf(&cf, b"key").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn queries_refuse_dataset_ids_past_the_manifest() -> Result<()> {
+        let dir = TempDir::new()?;
+        let path = dir.path().join("index");
+        let RevIndex::Disk(index) =
+            DiskRevIndex::create(path.as_path().try_into().unwrap(), gather_collection()?)?
+        else {
+            panic!("create gives a disk index");
+        };
+        let query = combined_query()?;
+
+        let cf = index.db.cf_handle(HASHES).unwrap();
+        let extra = Datasets::new(&[99]).as_bytes().unwrap();
+        for item in index.db.iterator_cf(&cf, rocksdb::IteratorMode::Start) {
+            let (key, _) = item?;
+            index.db.merge_cf(&cf, key, &extra)?;
+        }
+        assert!(matches!(
+            index.counter_for_query(&query, None),
+            Err(crate::Error::Internal { .. })
+        ));
+        assert!(matches!(
+            index.prepare_gather_counters(&query, None),
+            Err(crate::Error::Internal { .. })
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn flush_empties_every_memtable() -> Result<()> {
+        let dir = TempDir::new()?;
+        let path = dir.path().join("index");
+        let RevIndex::Disk(mut index) =
+            DiskRevIndex::create(path.as_path().try_into().unwrap(), gather_collection()?)?
+        else {
+            panic!("create gives a disk index");
+        };
+        index.internalize_storage()?;
+        index.flush()?;
+        for name in ALL_CFS {
+            let cf = index.db.cf_handle(name).unwrap();
+            let entries = index
+                .db
+                .property_int_value_cf(&cf, "rocksdb.num-entries-active-mem-table")?;
+            assert_eq!(entries, Some(0), "{name} keeps memtable entries");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn check_reports_a_damaged_block() -> Result<()> {
+        let dir = TempDir::new()?;
+        let path = dir.path().join("index");
+        DiskRevIndex::create(path.as_path().try_into().unwrap(), gather_collection()?)?;
+        damage_largest_sst(&path)?;
+
+        let index = RevIndex::open(path.as_path(), true, None)?;
+        for quick in [true, false] {
+            assert!(index.check(quick).is_err());
+        }
+        Ok(())
     }
 }
