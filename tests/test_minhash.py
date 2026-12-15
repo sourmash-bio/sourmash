@@ -2497,6 +2497,42 @@ def test_avg_containment_equal():
     assert mh2.avg_containment(mh1) == 1
 
 
+def test_containment_downsample_mixed_scales():
+    # downsample=True must downsample BOTH sketches before computing the
+    # containment denominator. See issue #4029.
+    mh1 = MinHash(0, 31, scaled=100)
+    mh2 = MinHash(0, 31, scaled=1000)
+
+    # 4 hashes below the scaled=1000 max_hash, plus 6 that only exist at
+    # scaled=100.
+    mh1.add_many([10, 20, 30, 40] + [10**17 + i for i in range(6)])
+    mh2.add_many([10, 20, 30, 40] + list(range(50, 66)))
+
+    assert len(mh1) == 10
+    assert len(mh1.downsample(scaled=1000)) == 4
+
+    # downsample=True must match downsampling explicitly first.
+    assert mh1.contained_by(mh2, downsample=True) == mh1.downsample(
+        scaled=1000
+    ).contained_by(mh2)
+    assert mh1.max_containment(mh2, downsample=True) == mh1.downsample(
+        scaled=1000
+    ).max_containment(mh2)
+    assert (
+        mh1.avg_containment(mh2, downsample=True)
+        == (
+            mh1.downsample(scaled=1000).contained_by(mh2)
+            + mh2.contained_by(mh1.downsample(scaled=1000))
+        )
+        / 2
+    )
+
+    # the opposite direction starts at the coarser scale and is unchanged.
+    assert mh2.contained_by(mh1, downsample=True) == mh2.contained_by(
+        mh1.downsample(scaled=1000)
+    )
+
+
 def test_frozen_and_mutable_1(track_abundance):
     # mutable minhashes -> mutable minhashes creates new copy
     mh1 = MinHash(0, 21, scaled=1, track_abundance=track_abundance)
