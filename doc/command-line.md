@@ -1887,7 +1887,8 @@ sourmash signature import filename.msh.json -o imported.sig
 ```
 will import the contents of `filename.msh.json` into `imported.sig`.
 
-Note: `import` only creates one output file, with one signature in it.
+To import CSV dumps, pass `--csv` followed by one or more filenames.
+The output contains one signature per CSV row across all input files.
 
 Note: `ingest` is an alias for `import`.
 
