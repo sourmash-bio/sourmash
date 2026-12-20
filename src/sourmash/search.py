@@ -117,9 +117,8 @@ class JaccardSearch:
         Is this query compatible with this type of search? Raise TypeError
         if not.
         """
-        if self.require_scaled:
-            if not sig.minhash.scaled:
-                raise TypeError("this search requires a scaled signature")
+        if self.require_scaled and not sig.minhash.scaled:
+            raise TypeError("this search requires a scaled signature")
 
         if sig.minhash.track_abundance:
             raise TypeError("this search cannot be done with an abund signature")
@@ -132,9 +131,7 @@ class JaccardSearch:
         whether a particular signature should be collected, and/or can
         update the threshold (used for BestOnly behavior).
         """
-        if score and score >= self.threshold:
-            return True
-        return False
+        return bool(score and score >= self.threshold)
 
     def collect(self, score, match_sig):
         "Return True if this match should be collected."
@@ -250,9 +247,11 @@ class BaseResult:
     def shorten_md5(self, md5):
         return md5[:8]
 
-    def to_write(self, columns=[]):
+    def to_write(self, columns=None):
         # convert comparison attrs into a dictionary
         # that can be used by csv dictwriter
+        if columns is None:
+            columns = []
         info = {
             k: v for k, v in self.__dict__.items() if k in columns and v is not None
         }
@@ -291,7 +290,7 @@ class SearchResult(BaseResult):
     searchtype: SearchType = None
 
     # columns for standard SearchResult output
-    search_write_cols = [
+    search_write_cols = [  # noqa: RUF012
         "similarity",
         "md5",
         "filename",
@@ -302,7 +301,7 @@ class SearchResult(BaseResult):
         "ani",
     ]
 
-    ci_cols = ["ani_low", "ani_high"]
+    ci_cols = ["ani_low", "ani_high"]  # noqa: RUF012
 
     search_write_cols_ci = search_write_cols + ci_cols
 
@@ -364,7 +363,7 @@ class PrefetchResult(BaseResult):
     """
 
     # current prefetch columns
-    prefetch_write_cols = [
+    prefetch_write_cols = [  # noqa: RUF012
         "intersect_bp",
         "jaccard",
         "max_containment",
@@ -390,7 +389,7 @@ class PrefetchResult(BaseResult):
         "potential_false_negative",
     ]  #'match_abundance'
 
-    ci_cols = [
+    ci_cols = [  # noqa: RUF012
         "query_containment_ani_low",
         "query_containment_ani_high",
         "match_containment_ani_low",
@@ -479,7 +478,7 @@ class GatherResult(PrefetchResult):
     total_weighted_hashes: int = None
     noident_len: int = 0
 
-    gather_write_cols = [
+    gather_write_cols = [  # noqa: RUF012
         "intersect_bp",
         "f_orig_query",
         "f_match",
@@ -514,7 +513,7 @@ class GatherResult(PrefetchResult):
         "total_weighted_hashes",
     ]
 
-    ci_cols = [
+    ci_cols = [  # noqa: RUF012
         "query_containment_ani_low",
         "query_containment_ani_high",
         "match_containment_ani_low",
@@ -887,7 +886,7 @@ class GatherDatabases:
         orig_query_abunds = self.orig_query_abunds
 
         # find the best match!
-        best_result, intersect_mh = _find_best(counters, query, threshold_bp)
+        best_result, _intersect_mh = _find_best(counters, query, threshold_bp)
 
         if not best_result:  # no matches at all for this cutoff!
             raise StopIteration

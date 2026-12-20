@@ -101,16 +101,16 @@ class Index(ABC):
 
     @abstractmethod
     def insert(self, signature):
-        """ """
+        "TODO"
 
     @abstractmethod
     def save(self, path, storage=None, sparseness=0.0, structure_only=False):
-        """ """
+        "TODO"
 
     @classmethod
     @abstractmethod
     def load(cls, location, leaf_loader=None, storage=None, print_version_warning=True):
-        """ """
+        "TODO"
 
     def find(self, search_fn, query, **kwargs):
         """Use search_fn to find matching signatures in the index.
@@ -163,11 +163,10 @@ class Index(ABC):
 
             score = search_fn.score_fn(query_size, shared_size, subj_size, total_size)
 
-            if search_fn.passes(score):
+            if search_fn.passes(score) and search_fn.collect(score, subj):
                 # note: here we yield the original signature, not the
                 # downsampled minhash.
-                if search_fn.collect(score, subj):
-                    yield IndexSearchResult(score, subj, location)
+                yield IndexSearchResult(score, subj, location)
 
     def search_abund(self, query, *, threshold=None, **kwargs):
         """Return list of IndexSearchResult with angular similarity above 'threshold'.
@@ -297,7 +296,6 @@ class Index(ABC):
 
     def consume(self, intersect_mh):
         "Mimic CounterGather.consume on top of Index. Yes, this is backwards."
-        pass
 
     def counter_gather(self, query, threshold_bp, **kwargs):
         """Returns an object that permits 'gather' on top of the
@@ -374,24 +372,18 @@ def select_signature(
             return False
 
     # 'scaled' and 'num' are incompatible
-    if scaled:
-        if ss.minhash.num:
-            return False
-    if num:
+    if scaled and ss.minhash.num:
+        return False
+    if num and (ss.minhash.scaled or num != ss.minhash.num):
         # note, here we check if 'num' is identical; this can be
         # changed later.
-        if ss.minhash.scaled or num != ss.minhash.num:
-            return False
-
-    if abund:
-        # note: minhash w/abund can always be flattened
-        if not ss.minhash.track_abundance:
-            return False
-
-    if picklist is not None and ss not in picklist:
         return False
 
-    return True
+    if abund and not ss.minhash.track_abundance:
+        # note: minhash w/abund can always be flattened
+        return False
+
+    return not (picklist is not None and ss not in picklist)
 
 
 class LinearIndex(Index):
@@ -474,7 +466,9 @@ class LazyLinearIndex(Index):
       MultiIndex (signatures in memory).
     """
 
-    def __init__(self, db, selection_dict={}):
+    def __init__(self, db, selection_dict=None):
+        if selection_dict is None:
+            selection_dict = {}
         self.db = db
         self.selection_dict = dict(selection_dict)
 
@@ -518,9 +512,8 @@ class LazyLinearIndex(Index):
 
         selection_dict = dict(self.selection_dict)
         for k, v in kwargs.items():
-            if k in selection_dict:
-                if selection_dict[k] != v:
-                    raise ValueError(f"cannot select on two different values for {k}")
+            if k in selection_dict and selection_dict[k] != v:
+                raise ValueError(f"cannot select on two different values for {k}")
             selection_dict[k] = v
 
         return LazyLinearIndex(self.db, selection_dict)
@@ -638,11 +631,7 @@ class ZipFileLinearIndex(Index):
         # 'Storage' does not provide a way to list all the files, so :shrug:.
         for filename in self.storage._filenames():
             # should we load this file? if it ends in .sig OR we are forcing:
-            if (
-                filename.endswith(".sig")
-                or filename.endswith(".sig.gz")
-                or self.traverse_yield_all
-            ):
+            if filename.endswith((".sig", ".sig.gz")) or self.traverse_yield_all:
                 sig_data = self.storage.load(filename)
                 for ss in load_signatures_from_json(sig_data):
                     yield ss, filename
@@ -672,11 +661,7 @@ class ZipFileLinearIndex(Index):
             # ad-hoc zipfiles that have no manifests.)
             for filename in storage._filenames():
                 # should we load this file? if it ends in .sig OR force:
-                if (
-                    filename.endswith(".sig")
-                    or filename.endswith(".sig.gz")
-                    or self.traverse_yield_all
-                ):
+                if filename.endswith((".sig", ".sig.gz")) or self.traverse_yield_all:
                     if selection_dict:
 
                         def select(x):
@@ -717,9 +702,8 @@ class ZipFileLinearIndex(Index):
                 # combine selects...
                 d = dict(self.selection_dict)
                 for k, v in kwargs.items():
-                    if k in d:
-                        if d[k] is not None and d[k] != v:
-                            raise ValueError(f"incompatible select on '{k}'")
+                    if k in d and d[k] is not None and d[k] != v:
+                        raise ValueError(f"incompatible select on '{k}'")
                     d[k] = v
                 kwargs = d
 
@@ -795,8 +779,7 @@ class CounterGather:
 
     def downsample(self, scaled):
         "Track highest scaled across all possible matches."
-        if scaled > self.scaled:
-            self.scaled = scaled
+        self.scaled = max(self.scaled, scaled)
         return self.scaled
 
     def __len__(self):
@@ -1237,37 +1220,36 @@ def _check_select_parameters(**kw):
         raise ValueError(f"unknown 'select' parameters: {params}")
 
     ksize = kw.get("ksize")
-    if ksize is not None:
-        if not isinstance(ksize, int):
-            raise ValueError(
-                f"ksize value '{ksize}' must be an integer, is: {type(ksize)}"
-            )
+    if ksize is not None and not isinstance(ksize, int):
+        raise ValueError(f"ksize value '{ksize}' must be an integer, is: {type(ksize)}")
 
     moltype = kw.get("moltype")
-    if moltype is not None:
-        if moltype not in ["DNA", "protein", "dayhoff", "hp", "skipm1n3", "skipm2n3"]:
-            raise ValueError(f"unknown moltype: {moltype}")
+    if moltype is not None and moltype not in [
+        "DNA",
+        "protein",
+        "dayhoff",
+        "hp",
+        "skipm1n3",
+        "skipm2n3",
+    ]:
+        raise ValueError(f"unknown moltype: {moltype}")
 
     scaled = kw.get("scaled")
-    if scaled is not None:
-        if not isinstance(scaled, int):
-            raise ValueError(
-                f"scaled value '{scaled}' must be an integer, is: {type(scaled)}"
-            )
+    if scaled is not None and not isinstance(scaled, int):
+        raise ValueError(
+            f"scaled value '{scaled}' must be an integer, is: {type(scaled)}"
+        )
 
     containment = kw.get("containment")
-    if containment is not None:
-        if not isinstance(containment, bool):
-            raise ValueError(
-                f"containment value '{containment}' must be a bool, is: {type(containment)}"
-            )
+    if containment is not None and not isinstance(containment, bool):
+        raise ValueError(
+            f"containment value '{containment}' must be a bool, is: {type(containment)}"
+        )
 
     abund = kw.get("abund")
-    if abund is not None:
-        if not isinstance(abund, bool):
-            raise ValueError(f"abund value '{abund}' must be a bool, is: {type(abund)}")
+    if abund is not None and not isinstance(abund, bool):
+        raise ValueError(f"abund value '{abund}' must be a bool, is: {type(abund)}")
 
     num = kw.get("num")
-    if num is not None:
-        if not isinstance(num, int):
-            raise ValueError(f"num value '{num}' must be an integer, is: {type(num)}")
+    if num is not None and not isinstance(num, int):
+        raise ValueError(f"num value '{num}' must be an integer, is: {type(num)}")

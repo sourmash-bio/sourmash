@@ -424,9 +424,10 @@ class SqliteIndex(Index):
 
             if search_fn.passes(score):
                 subj = self._load_sketch(c2, sketch_id)
-                if search_fn.collect(score, subj):
-                    if picklist is None or subj in picklist:
-                        yield IndexSearchResult(score, subj, self.location)
+                if search_fn.collect(score, subj) and (
+                    picklist is None or subj in picklist
+                ):
+                    yield IndexSearchResult(score, subj, self.location)
 
     def _select(self, *, num=0, track_abundance=False, **kwargs):
         _check_select_parameters(**kwargs)
@@ -734,7 +735,7 @@ class SqliteCollectionManifest(BaseCollectionManifest):
         # check - is this manifest managed by SqliteIndex? If so, prevent
         # insertions unless SqliteIndex is the one calling it.
         if self.managed_by_index and not call_is_from_index:
-            raise Exception("must use SqliteIndex.insert to add to this manifest")
+            raise Exception("must use SqliteIndex.insert to add to this manifest")  # noqa: TRY002
 
         row = dict(row)
         if "seed" not in row:
@@ -815,14 +816,14 @@ class SqliteCollectionManifest(BaseCollectionManifest):
         picklist = None
         if self.selection_dict:
             select_d = self.selection_dict
-            if "ksize" in select_d and select_d["ksize"]:
+            if select_d.get("ksize"):
                 conditions.append("sourmash_sketches.ksize = ?")
                 values.append(select_d["ksize"])
             if "num" in select_d and select_d["num"] > 0:
                 conditions.append("sourmash_sketches.num > 0")
             if "scaled" in select_d and select_d["scaled"] and select_d["scaled"] > 0:
                 conditions.append("sourmash_sketches.scaled > 0")
-            if "containment" in select_d and select_d["containment"]:
+            if select_d.get("containment"):
                 conditions.append("sourmash_sketches.scaled > 0")
             if "moltype" in select_d and select_d["moltype"] is not None:
                 moltype = select_d["moltype"]
@@ -841,9 +842,8 @@ class SqliteCollectionManifest(BaseCollectionManifest):
             # combine selects...
             d = dict(self.selection_dict)
             for k, v in kwargs.items():
-                if k in d:
-                    if d[k] is not None and d[k] != v:
-                        raise ValueError(f"incompatible select on '{k}'")
+                if k in d and d[k] is not None and d[k] != v:
+                    raise ValueError(f"incompatible select on '{k}'")
                 d[k] = v
             kwargs = d
 
@@ -864,7 +864,7 @@ class SqliteCollectionManifest(BaseCollectionManifest):
 
         conditions, values, picklist = self._make_select()
         if conditions:
-            conditions = conditions = "WHERE " + " AND ".join(conditions)
+            conditions = "WHERE " + " AND ".join(conditions)
         else:
             conditions = ""
 
@@ -891,21 +891,21 @@ class SqliteCollectionManifest(BaseCollectionManifest):
             n_hashes,
             iloc,
         ) in c1:
-            row = dict(
-                num=num,
-                scaled=scaled,
-                name=name,
-                filename=filename,
-                n_hashes=n_hashes,
-                with_abundance=False,
-                ksize=ksize,
-                md5=md5sum,
-                internal_location=iloc,
-                moltype=moltype,
-                md5short=md5sum[:8],
-                seed=seed,
-                _id=_id,
-            )
+            row = {
+                "num": num,
+                "scaled": scaled,
+                "name": name,
+                "filename": filename,
+                "n_hashes": n_hashes,
+                "with_abundance": False,
+                "ksize": ksize,
+                "md5": md5sum,
+                "internal_location": iloc,
+                "moltype": moltype,
+                "md5short": md5sum[:8],
+                "seed": seed,
+                "_id": _id,
+            }
             if picklist is None or picklist.matches_manifest_row(row):
                 yield row
 
@@ -943,9 +943,9 @@ class SqliteCollectionManifest(BaseCollectionManifest):
         """
         c1 = self.conn.cursor()
 
-        conditions, values, picklist = self._make_select()
+        conditions, values, _picklist = self._make_select()
         if conditions:
-            conditions = conditions = "WHERE " + " AND ".join(conditions)
+            conditions = "WHERE " + " AND ".join(conditions)
         else:
             conditions = ""
 
@@ -999,8 +999,8 @@ class SqliteCollectionManifest(BaseCollectionManifest):
             mf = cls.create(location)
         except (sqlite3.OperationalError, sqlite3.DatabaseError) as exc:
             if not append:
-                raise Exception(
-                    f"cannot create sqlite3 db at '{location}'; exception: {str(exc)}"
+                raise Exception(  # noqa: TRY002
+                    f"cannot create sqlite3 db at '{location}'; exception: {exc!s}"
                 )
             db = load_sqlite_index(location, request_manifest=True)
             mf = db.manifest

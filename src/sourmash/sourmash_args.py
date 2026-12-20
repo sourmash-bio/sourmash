@@ -253,7 +253,7 @@ def load_query_signature(filename, ksize, select_moltype, select_md5=None):
             sl = [found_sig]
 
     if len(sl) and ksize is None:
-        ksizes = set([ss.minhash.ksize for ss in sl])
+        ksizes = {ss.minhash.ksize for ss in sl}
         if len(ksizes) == 1:
             ksize = ksizes.pop()
             sl = [ss for ss in sl if ss.minhash.ksize == ksize]
@@ -380,7 +380,7 @@ def load_dbs_and_sigs(
     notify(
         f"after selecting signatures compatible with search, {sum_signatures_after_select} remain."
     )
-    print("")
+    print()
 
     return databases
 
@@ -400,8 +400,6 @@ def load_pathlist_from_file(filename):
                 )
     except OSError:
         raise ValueError(f"pathlist file '{filename}' does not exist")
-    except OSError:
-        raise ValueError(f"cannot open file '{filename}'")
     except UnicodeDecodeError:
         raise ValueError(f"cannot parse file '{filename}' as list of filenames")
     return file_list
@@ -439,7 +437,7 @@ class FileOutput:
     def open(self):
         if self.filename == "-" or self.filename is None:
             return sys.stdout
-        self.fp = open(
+        self.fp = open(  # noqa: SIM115
             self.filename, self.mode, newline=self.newline, encoding=self.encoding
         )
         return self.fp
@@ -489,9 +487,9 @@ class FileOutputCSV(FileOutput):
         if self.filename == "-" or self.filename is None:
             return sys.stdout
         if self.filename.endswith(".gz"):
-            self.fp = gzip.open(self.filename, "wt", newline="")
+            self.fp = gzip.open(self.filename, "wt", newline="")  # noqa: SIM115
         else:
-            self.fp = open(self.filename, "w", newline="")
+            self.fp = open(self.filename, "w", newline="")  # noqa: SIM115
         return self.fp
 
 
@@ -718,11 +716,11 @@ def load_many_signatures(
         except ValueError as exc:
             # trap expected errors, and either power through or display + exit.
             if force:
-                notify(f"ERROR: {str(exc)}")
+                notify(f"ERROR: {exc!s}")
                 notify("(continuing)")
                 continue
             else:
-                notify(f"ERROR: {str(exc)}")
+                notify(f"ERROR: {exc!s}")
                 sys.exit(-1)
         except KeyboardInterrupt:
             notify("Received CTRL-C - exiting.")

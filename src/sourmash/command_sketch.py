@@ -22,14 +22,14 @@ from ._lowlevel import ffi, lib
 
 DEFAULT_MMHASH_SEED = 42
 
-DEFAULTS = dict(
-    dna="k=31,scaled=1000,noabund",
-    protein="k=10,scaled=200,noabund",
-    dayhoff="k=16,scaled=200,noabund",
-    hp="k=42,scaled=200,noabund",
-    skipm1n3="k=21,scaled=1000,noabund",
-    skipm2n3="k=21,scaled=1000,noabund",
-)
+DEFAULTS = {
+    "dna": "k=31,scaled=1000,noabund",
+    "protein": "k=10,scaled=200,noabund",
+    "dayhoff": "k=16,scaled=200,noabund",
+    "hp": "k=42,scaled=200,noabund",
+    "skipm1n3": "k=21,scaled=1000,noabund",
+    "skipm2n3": "k=21,scaled=1000,noabund",
+}
 
 
 def _parse_params_str(params_str):
@@ -81,9 +81,10 @@ def _parse_params_str(params_str):
             if len(item) < 6 or item[4] != "=":
                 raise ValueError("seed takes a parameter, e.g. 'seed=42'")
             params["seed"] = int(item[5:])
-        elif item in ("protein", "dayhoff", "hp", "dna"):
-            moltype = item
-        elif item in ("skipm1n3", "skipm2n3"):
+        elif item in ("protein", "dayhoff", "hp", "dna") or item in (
+            "skipm1n3",
+            "skipm2n3",
+        ):
             moltype = item
         else:
             raise ValueError(f"unknown component '{item}' in params string")
@@ -169,19 +170,37 @@ class _signatures_for_sketch_factory:
             if self.mult_ksize_by_3 and not def_dna:
                 ksizes = [k * 3 for k in ksizes]
 
-            def make_param(ksizes):
+            def make_param(
+                ksizes,
+                params_d=params_d,
+                def_seed=def_seed,
+                def_num=def_num,
+                def_abund=def_abund,
+                def_scaled=def_scaled,
+                def_protein=def_protein,
+                def_dayhoff=def_dayhoff,
+                def_hp=def_hp,
+                def_skipm1n3=def_skipm1n3,
+                def_skipm2n3=def_skipm2n3,
+                def_dna=def_dna,
+            ):
+                seed = params_d.get("seed", def_seed)
+                num_hashes = params_d.get("num", def_num)
+                track_abundance = params_d.get("track_abundance", def_abund)
+                scaled = params_d.get("scaled", def_scaled)
+
                 return ComputeParameters(
                     ksizes=ksizes,
-                    seed=params_d.get("seed", def_seed),
+                    seed=seed,
                     protein=def_protein,
                     dayhoff=def_dayhoff,
                     hp=def_hp,
                     dna=def_dna,
                     skipm1n3=def_skipm1n3,
                     skipm2n3=def_skipm2n3,
-                    num_hashes=params_d.get("num", def_num),
-                    track_abundance=params_d.get("track_abundance", def_abund),
-                    scaled=params_d.get("scaled", def_scaled),
+                    num_hashes=num_hashes,
+                    track_abundance=track_abundance,
+                    scaled=scaled,
                 )
 
             if split_ksizes:
@@ -258,7 +277,7 @@ def dna(args):
     try:
         signatures_factory = _signatures_for_sketch_factory(args.param_string, "dna")
     except ValueError as e:
-        error(f"Error creating signatures: {str(e)}")
+        error(f"Error creating signatures: {e!s}")
         sys.exit(-1)
 
     _add_from_file_to_filenames(args)
@@ -287,7 +306,7 @@ def protein(args):
     try:
         signatures_factory = _signatures_for_sketch_factory(args.param_string, moltype)
     except ValueError as e:
-        error(f"Error creating signatures: {str(e)}")
+        error(f"Error creating signatures: {e!s}")
         sys.exit(-1)
 
     _add_from_file_to_filenames(args)
@@ -315,7 +334,7 @@ def translate(args):
     try:
         signatures_factory = _signatures_for_sketch_factory(args.param_string, moltype)
     except ValueError as e:
-        error(f"Error creating signatures: {str(e)}")
+        error(f"Error creating signatures: {e!s}")
         sys.exit(-1)
 
     _add_from_file_to_filenames(args)
@@ -351,9 +370,8 @@ def _compute_sigs(to_build, output, *, check_sequence=False):
             # read sequence records & sketch
             notify(f"... reading sequences from {filename}")
             for n, record in enumerate(screed_iter):
-                if n % 10000 == 0:
-                    if n:
-                        notify("\r...{} {}", filename, n, end="")
+                if n % 10000 == 0 and n:
+                    notify("\r...{} {}", filename, n, end="")
 
                 try:
                     add_seq(sigs, record.sequence, input_is_protein, check_sequence)
@@ -388,8 +406,9 @@ def _output_csv_info(filename, sigs_to_build):
         )
         w.writeheader()
 
-        output_n = 0
-        for (name, filename), param_objs in sigs_to_build.items():
+        for output_n, (k, param_objs) in enumerate(sigs_to_build.items()):
+            name, inp_filename = k
+
             param_strs = []
 
             # should all be the same!
@@ -403,17 +422,15 @@ def _output_csv_info(filename, sigs_to_build):
             for p in param_objs:
                 param_strs.append(p.to_param_str())
 
-            row = dict(
-                filename=filename,
-                sketchtype=sketchtype,
-                param_strs="-p " + " -p ".join(param_strs),
-                name=name,
-                output_index=output_n,
-            )
+            row = {
+                "filename": inp_filename,
+                "sketchtype": sketchtype,
+                "param_strs": "-p " + " -p ".join(param_strs),
+                "name": name,
+                "output_index": output_n,
+            }
 
             w.writerow(row)
-
-            output_n += 1
 
 
 def fromfile(args):
@@ -421,23 +438,22 @@ def fromfile(args):
         error("error: sourmash only supports CC0-licensed signatures. sorry!")
         sys.exit(-1)
 
-    if args.output_signatures and os.path.exists(args.output_signatures):
-        if not args.force_output_already_exists:
-            error(
-                f"** ERROR: output location '{args.output_signatures}' already exists!"
-            )
-            error("** Not overwriting/appending.")
-            error(
-                "** Use --force-output-already-exists if you want to overwrite/append."
-            )
-            sys.exit(-1)
+    if (
+        args.output_signatures
+        and os.path.exists(args.output_signatures)
+        and not args.force_output_already_exists
+    ):
+        error(f"** ERROR: output location '{args.output_signatures}' already exists!")
+        error("** Not overwriting/appending.")
+        error("** Use --force-output-already-exists if you want to overwrite/append.")
+        sys.exit(-1)
 
     # now, create the set of desired sketch specs.
     try:
         # omit a default moltype - must be provided in param string.
         sig_factory = _signatures_for_sketch_factory(args.param_string, None)
     except ValueError as e:
-        error(f"Error creating signatures: {str(e)}")
+        error(f"Error creating signatures: {e!s}")
         sys.exit(-1)
 
     # take the signatures factory => convert into a bunch of ComputeParameters
@@ -517,9 +533,8 @@ def fromfile(args):
                 already_done[name].append(p)
 
                 # matching name? check if we already have sig. if so, store!
-                if name in all_names:
-                    if p in build_params:
-                        already_done_rows.append(row)
+                if name in all_names and p in build_params:
+                    already_done_rows.append(row)
 
     already_done_manifest = CollectionManifest(already_done_rows)
     if args.already_done:
