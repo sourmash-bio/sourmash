@@ -4,25 +4,25 @@ Command-line entry point for 'python -m sourmash.sig'
 
 __all__ = [
     "cat",
-    "split",
-    "describe",
-    "manifest",
-    "overlap",
-    "merge",
-    "intersect",
-    "inflate",
-    "subtract",
-    "rename",
-    "extract",
-    "filter",
-    "flatten",
-    "downsample",
-    "ingest",
-    "export",
-    "kmers",
-    "fileinfo",
     "check",
     "collect",
+    "describe",
+    "downsample",
+    "export",
+    "extract",
+    "fileinfo",
+    "filter",
+    "flatten",
+    "inflate",
+    "ingest",
+    "intersect",
+    "kmers",
+    "manifest",
+    "merge",
+    "overlap",
+    "rename",
+    "split",
+    "subtract",
 ]
 
 import sys
@@ -181,10 +181,9 @@ def split(args):
         "{md5sum}.k={ksize}.num={num}.{moltype}.dup={dup}.{basename}" + args.extension
     )
 
-    if args.output_dir:
-        if not os.path.exists(args.output_dir):
-            notify(f"Creating --output-dir {args.output_dir}")
-            os.mkdir(args.output_dir)
+    if args.output_dir and not os.path.exists(args.output_dir):
+        notify(f"Creating --output-dir {args.output_dir}")
+        os.mkdir(args.output_dir)
 
     progress = sourmash_args.SignatureLoadingProgress()
     loader = sourmash_args.load_many_signatures(
@@ -205,14 +204,14 @@ def split(args):
         if not basename or basename == "-":
             basename = "none"
 
-        params = dict(
-            basename=basename,
-            md5sum=md5sum,
-            scaled=minhash.scaled,
-            ksize=minhash.ksize,
-            num=minhash.num,
-            moltype=minhash.moltype,
-        )
+        params = {
+            "basename": basename,
+            "md5sum": md5sum,
+            "scaled": minhash.scaled,
+            "ksize": minhash.ksize,
+            "num": minhash.num,
+            "moltype": minhash.moltype,
+        }
 
         if minhash.scaled:
             output_template = output_scaled_template
@@ -403,10 +402,7 @@ def overlap(args):
 
     notify(f"loaded one signature each from {args.signature1} and {args.signature2}")
 
-    try:
-        jaccard = sig1.jaccard(sig2)
-    except ValueError:
-        raise
+    jaccard = sig1.jaccard(sig2)
 
     # --- conditional containment info ---
     if sig1.minhash.scaled > 0 and sig2.minhash.scaled > 0:
@@ -906,9 +902,10 @@ def filter(args):
             abunds = mh.hashes
             abunds2 = {}
             for k, v in abunds.items():
-                if v >= args.min_abundance:
-                    if args.max_abundance is None or v <= args.max_abundance:
-                        abunds2[k] = v
+                if v >= args.min_abundance and (
+                    args.max_abundance is None or v <= args.max_abundance
+                ):
+                    abunds2[k] = v
 
             filtered_mh = mh.copy_and_clear()
             filtered_mh.set_abundances(abunds2)
@@ -949,13 +946,11 @@ def flatten(args):
     )
     for ss, sigloc in loader:
         # select!
-        if args.md5 is not None:
-            if args.md5 not in ss.md5sum():
-                continue  #  skip
+        if args.md5 is not None and args.md5 not in ss.md5sum():
+            continue  #  skip
 
-        if args.name is not None:
-            if args.name not in ss.name:
-                continue  # skip
+        if args.name is not None and args.name not in ss.name:
+            continue  # skip
 
         ss = ss.to_mutable()
         ss.minhash = ss.minhash.flatten()
@@ -1056,7 +1051,6 @@ def ingest(args):
         for filename in args.filenames:
             with open(filename, newline="") as csv_fp:
                 reader = csv.reader(csv_fp)
-                siglist = []
                 for row in reader:
                     hashfn = row[0]
                     hashseed = int(row[1])
@@ -1232,9 +1226,8 @@ def kmers(args):
 
     # figure out protein vs dna
     is_protein = False
-    if query_mh.moltype != "DNA":
-        if not args.translate:
-            is_protein = True
+    if query_mh.moltype != "DNA" and not args.translate:
+        is_protein = True
 
     n_files_searched = 0
     n_sequences_searched = 0
@@ -1290,12 +1283,12 @@ def kmers(args):
                             if hashval in query_mh.hashes:
                                 found_mh.add_hash(hashval)
                                 n_kmers_found += 1
-                                d = dict(
-                                    sequence_file=filename,
-                                    sequence_name=record.name,
-                                    kmer=kmer,
-                                    hashval=hashval,
-                                )
+                                d = {
+                                    "sequence_file": filename,
+                                    "sequence_name": record.name,
+                                    "kmer": kmer,
+                                    "hashval": hashval,
+                                }
                                 kmer_w.writerow(d)
 
                     # add seq_mh to found_mh
@@ -1461,9 +1454,8 @@ def check(args):
     """
     from sourmash.picklist import PickStyle
 
-    if args.cli_version == "v5":
-        if args.abspath is None:  # not set by user
-            args.relpath = True
+    if args.cli_version == "v5" and args.abspath is None:  # not set by user
+        args.relpath = True
 
     set_quiet(args.quiet, args.debug)
     moltype = sourmash_args.calculate_moltype(args)
@@ -1563,7 +1555,7 @@ def check(args):
         n_input = 0
         n_output = 0
 
-        with sourmash_args.FileInputCSV(pickfile) as r:
+        with sourmash_args.FileInputCSV(pickfile) as r:  # noqa: SIM117
             with open(args.output_missing, "w", newline="") as outfp:
                 w = csv.DictWriter(outfp, fieldnames=r.fieldnames)
                 w.writeheader()
@@ -1604,9 +1596,8 @@ def collect(args):
     "Collect signature metadata across many locations, save to manifest"
     set_quiet(False, args.debug)
 
-    if args.cli_version == "v5":
-        if args.abspath is None:  # not set by user
-            args.relpath = True
+    if args.cli_version == "v5" and args.abspath is None:  # not set by user
+        args.relpath = True
 
     if os.path.exists(args.output):
         if args.merge_previous:
@@ -1646,7 +1637,7 @@ def collect(args):
                 collected_mf = CollectionManifest()
 
             if not isinstance(collected_mf, CollectionManifest):
-                raise Exception
+                raise Exception  # noqa: TRY002
     except:
         error(
             f"ERROR loading '{args.output}' with --merge-previous. Is it of type {args.manifest_format}?"
@@ -1724,7 +1715,7 @@ def collect(args):
 def main(arglist=None):
     args = sourmash.cli.get_parser().parse_args(arglist)
     submod = getattr(sourmash.cli.sig, args.subcmd)
-    mainmethod = getattr(submod, "main")
+    mainmethod = submod.main
     return mainmethod(args)
 
 

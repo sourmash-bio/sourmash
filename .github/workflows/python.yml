@@ -22,12 +22,12 @@ jobs:
       fail-fast: false
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
 
       - name: Set up Python ${{ matrix.py }}
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.py }}
 
@@ -54,13 +54,6 @@ jobs:
 
       - name: Set up Pandoc
         uses: r-lib/actions/setup-pandoc@v2
-
-      - name: Set up IPFS
-        if: startsWith(runner.os, 'Linux') && (matrix.py == '3.11')
-        uses: ibnesayeed/setup-ipfs@master
-        with:
-          ipfs_version: 0.6
-          run_daemon: true
 
       - name: Start Redis
         if: startsWith(runner.os, 'Linux') && (matrix.py == '3.11')
