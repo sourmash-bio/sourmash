@@ -1,5 +1,6 @@
 name: maturin wheels
-permissions: write-all
+permissions:
+  contents: write
 
 on:
   pull_request:        # use for testing modifications to this action
@@ -21,11 +22,11 @@ jobs:
         #target: [aarch64, ppc64le]
         #target: [aarch64, s390x, ppc64le]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
@@ -39,7 +40,7 @@ jobs:
           container: 'off'
 
       - name: Upload wheels
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: wheel-${{ matrix.target }}
           path: dist
@@ -47,9 +48,9 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7.0.1
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
           architecture: ${{ matrix.target }}
@@ -62,7 +63,7 @@ jobs:
           sccache: 'true'
 
       - name: Upload wheels
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: wheel-win64
           path: dist
@@ -82,7 +83,7 @@ jobs:
 
       # if it matches a Python release tag, upload to github releases
       - name: Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: |
             ${{steps.fetch_artifacts.outputs.download-path}}/wheel-*/*

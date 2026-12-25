@@ -1,4 +1,3 @@
-#! /usr/bin/env python
 """
 Save and load MinHash sketches in a JSON format, along with some metadata.
 """
@@ -181,6 +180,10 @@ class SourmashSignature(RustObject):
     def angular_similarity(self, other, downsample=False):
         "Compute angular similarity with the other signature."
         return self.minhash.angular_similarity(other.minhash, downsample=downsample)
+
+    def braycurtis_similarity(self, other, downsample=False):
+        "Compute abundance-aware Bray-Curtis similarity with the other signature."
+        return self.minhash.braycurtis_similarity(other.minhash, downsample=downsample)
 
     def contained_by(self, other, downsample=False):
         "Compute containment by the other signature. Note: ignores abundance."
@@ -392,9 +395,7 @@ def _detect_input_type(data):
             if data.find("sourmash_signature") > 0:
                 return SigInput.BUFFER
         except TypeError:
-            if data.find(b"sourmash_signature") > 0:
-                return SigInput.BUFFER
-            elif data.startswith(b"\x1f\x8b"):  # gzip compressed
+            if data.find(b"sourmash_signature") > 0 or data.startswith(b"\x1f\x8b"):
                 return SigInput.BUFFER
 
     try:

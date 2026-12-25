@@ -1,10 +1,10 @@
+use std::borrow::Cow;
 use std::fs::File;
 use std::io;
 use std::path::Path;
-use std::slice;
 
-use byteorder::{BigEndian, ByteOrder, LittleEndian, ReadBytesExt, WriteBytesExt};
-use fixedbitset::FixedBitSet;
+use byteorder::{BigEndian, LittleEndian, ReadBytesExt, WriteBytesExt};
+use fixedbitset::{Block, FixedBitSet};
 
 use crate::Error;
 use crate::HashIntoType;
@@ -193,27 +193,19 @@ impl Nodegraph {
             let tablesize = count.len();
             wtr.write_u64::<LittleEndian>(tablesize as u64)?;
 
+            // khmer stores each table as little-endian bytes, for any block width.
             let byte_size = tablesize / 8 + 1;
-            let (div, rem) = (byte_size / 4, byte_size % 4);
-
-            // Once this issue and PR are solved, this is a one liner:
-            // https://github.com/BurntSushi/byteorder/issues/155
-            // https://github.com/BurntSushi/byteorder/pull/166
-            //wtr.write_u32_from::<LittleEndian>(&count.as_slice()[..div])?;
-            let slice = &count.as_slice()[..div];
-            let buf = unsafe {
-                let len = std::mem::size_of_val(slice);
-                slice::from_raw_parts(slice.as_ptr() as *const u8, len)
+            let blocks: Cow<[Block]> = if cfg!(target_endian = "little") {
+                Cow::Borrowed(count.as_slice())
+            } else {
+                count.as_slice().iter().map(|block| block.to_le()).collect()
             };
-            wtr.write_all(buf)?;
-            // Replace when byteorder PR is released
-
-            if rem != 0 {
-                let mut cursor = [0u8; 4];
-                LittleEndian::write_u32(&mut cursor, count.as_slice()[div]);
-                for item in cursor.iter().take(rem) {
-                    wtr.write_u8(*item)?;
-                }
+            let bytes: &[u8] = bytemuck::cast_slice(&blocks);
+            let n = byte_size.min(bytes.len());
+            wtr.write_all(&bytes[..n])?;
+            // A table of a multiple of 64 bits needs one byte past its blocks.
+            for _ in n..byte_size {
+                wtr.write_u8(0)?;
             }
         }
         Ok(())
@@ -243,24 +235,17 @@ impl Nodegraph {
             let tablesize: usize = rdr.read_u64::<LittleEndian>()? as usize;
             let byte_size = tablesize / 8 + 1;
 
-            let rem = byte_size % 4;
-            let blocks: Vec<u32> = {
-                let mut blocks = vec![0; byte_size / 4];
-                rdr.read_u32_into::<LittleEndian>(&mut blocks)?;
-                if rem != 0 {
-                    let mut values = [0u8; 4];
-                    for item in values.iter_mut().take(rem) {
-                        let byte = rdr.read_u8().expect("error reading bins");
-                        *item = byte;
-                    }
-                    let mut block = vec![0u32; 1];
-                    LittleEndian::read_u32_into(&values, &mut block);
-                    blocks.push(block[0]);
-                }
-                blocks
-            };
-
-            let counts = FixedBitSet::with_capacity_and_blocks(tablesize, blocks);
+            let mut counts = FixedBitSet::with_capacity(tablesize);
+            let bytes: &mut [u8] = bytemuck::cast_slice_mut(counts.as_mut_slice());
+            let n = byte_size.min(bytes.len());
+            rdr.read_exact(&mut bytes[..n])?;
+            for _ in n..byte_size {
+                rdr.read_u8()?;
+            }
+            // No-op on little-endian targets.
+            for block in counts.as_mut_slice() {
+                *block = Block::from_le(*block);
+            }
             bs.push(counts);
         }
 
@@ -526,6 +511,22 @@ mod test {
 
         assert_eq!(buf.len(), 79);
         assert_eq!(&RAW_DATA, &buf.as_slice());
+    }
+
+    #[test]
+    fn load_save_block_multiple_tablesize() {
+        let mut ng = Nodegraph::new(&[64, 128, 67], 3);
+        ng.count_kmer(b"ACG");
+        ng.count_kmer(b"TTA");
+
+        let mut buf = Vec::new();
+        ng.save_to_writer(&mut buf).unwrap();
+        // Header is 19 bytes; each table has an 8-byte size and tablesize / 8 + 1 bytes.
+        assert_eq!(buf.len(), 19 + (8 + 9) + (8 + 17) + (8 + 9));
+
+        let new_ng = Nodegraph::from_reader(&buf[..]).expect("Loading error");
+        assert_eq!(new_ng.tablesizes(), &[64, 128, 67]);
+        assert_eq!(new_ng.bs, ng.bs);
     }
 
     #[test]

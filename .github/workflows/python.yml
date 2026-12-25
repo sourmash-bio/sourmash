@@ -9,6 +9,9 @@ on:
   schedule:
     - cron: "0 0 * * *" # daily
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ${{ matrix.os }}
@@ -19,12 +22,12 @@ jobs:
       fail-fast: false
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
 
       - name: Set up Python ${{ matrix.py }}
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.py }}
 
@@ -34,7 +37,7 @@ jobs:
           echo "::set-output name=dir::$(pip cache dir)"
 
       - name: pip cache
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ${{ steps.pip-cache.outputs.dir }}
           key: ${{ runner.os }}-pip-v4-${{ hashFiles('**/pyproject.toml') }}
@@ -52,13 +55,6 @@ jobs:
       - name: Set up Pandoc
         uses: r-lib/actions/setup-pandoc@v2
 
-      - name: Set up IPFS
-        if: startsWith(runner.os, 'Linux') && (matrix.py == '3.11')
-        uses: ibnesayeed/setup-ipfs@master
-        with:
-          ipfs_version: 0.6
-          run_daemon: true
-
       - name: Start Redis
         if: startsWith(runner.os, 'Linux') && (matrix.py == '3.11')
         uses: supercharge/redis-github-action@v2
@@ -66,7 +62,7 @@ jobs:
           redis-version: 6
 
       - name: tox cache
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: .tox/
           key: ${{ runner.os }}-tox-v4-${{ hashFiles('**/pyproject.toml') }}
@@ -79,8 +75,9 @@ jobs:
           PYTHONDEVMODE: 1
 
       - name: Upload Python coverage to codecov
-        uses: codecov/codecov-action@v3
+        uses: codecov/codecov-action@e79a6962e0d4c0c17b229090214935d2e33f8354 # v6.0.1
         with:
           flags: python
           fail_ci_if_error: true
           files: .tox/coverage.xml
+          use_pypi: true

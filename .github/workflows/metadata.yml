@@ -1,5 +1,8 @@
 name: Metadata checks 
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: [latest]
@@ -13,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout sources
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7.0.1
 
       - name: Trigger new archival in software heritage on new tags
         if: startsWith(github.ref, 'refs/tags/')

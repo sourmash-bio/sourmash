@@ -295,7 +295,7 @@ unsafe fn revindex_prefetch(
     let dataset_picklist = retrieve_picklist(dataset_picklist_ptr);
 
     // do search & get matches
-    let counter = revindex.counter_for_query(&query_mh, dataset_picklist);
+    let counter = revindex.counter_for_query(&query_mh, dataset_picklist)?;
 
     // right now this iterates over all matches from 'counter.most_common()'.
     // we could probably truncate the search here in some way, yes?
@@ -308,21 +308,14 @@ unsafe fn revindex_prefetch(
     let results: Vec<(f64, Signature, String)> = counter
         .most_common()
         .into_iter()
-        .filter_map(|(dataset_id, size)| {
-            if size as u64 >= threshold_bp {
-                let sig: Signature = revindex
-                    .collection()
-                    .sig_for_dataset(dataset_id)
-                    .expect("dataset not found")
-                    .into();
-                let f_cont = size as f64 / query_mh.size() as f64;
+        .filter(|(_, size)| *size as u64 >= threshold_bp)
+        .map(|(dataset_id, size)| {
+            let sig: Signature = revindex.collection().sig_for_dataset(dataset_id)?.into();
+            let f_cont = size as f64 / query_mh.size() as f64;
 
-                Some((f_cont, sig, filename.to_owned()))
-            } else {
-                None
-            }
+            Ok((f_cont, sig, filename.to_owned()))
         })
-        .collect();
+        .collect::<crate::Result<_>>()?;
 
     // convert to ffi.
     let ptr_results: Vec<*const SourmashSearchResult> = results
@@ -400,7 +393,7 @@ unsafe fn revindex_best_containment(
     let dataset_picklist = retrieve_picklist(dataset_picklist_ptr);
 
     // do search & get first/best match
-    let counter = revindex.counter_for_query(query_mh, dataset_picklist);
+    let counter = revindex.counter_for_query(query_mh, dataset_picklist)?;
     if !counter.is_empty() {
         let (dataset_id, size) = counter.k_most_common_ordered(1)[0];
 
@@ -439,7 +432,7 @@ unsafe fn revindex_prefetch_to_countergather(
     let dataset_picklist = retrieve_picklist(dataset_picklist_ptr);
 
     // do search & get matches
-    let counter = revindex.prepare_gather_counters(&query_mh, dataset_picklist);
+    let counter = revindex.prepare_gather_counters(&query_mh, dataset_picklist)?;
 
     Ok(SourmashRevIndex_CounterGather::from_rust(counter))
 }
