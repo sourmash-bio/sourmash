@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  PIXI_VERSION: "v0.66.0"
+  PIXI_VERSION: "v0.81.0"
 
 jobs:
   check:
@@ -31,7 +31,7 @@ jobs:
           persist-credentials: false
 
       - name: set up pixi
-        uses: prefix-dev/setup-pixi@d3f436a425481402e6a95a1d1fc10331c708cd9e # v0.10.2
+        uses: prefix-dev/setup-pixi@d1af373bdf6d2a003fc7eb787cdc422fc85ab0aa # v0.11.4
         with:
           pixi-version: ${{ env.PIXI_VERSION }}
           cache: true
@@ -73,7 +73,7 @@ jobs:
           persist-credentials: false
 
       - name: set up pixi
-        uses: prefix-dev/setup-pixi@d3f436a425481402e6a95a1d1fc10331c708cd9e # v0.10.2
+        uses: prefix-dev/setup-pixi@d1af373bdf6d2a003fc7eb787cdc422fc85ab0aa # v0.11.4
         with:
           pixi-version: ${{ env.PIXI_VERSION }}
           cache: true
@@ -102,7 +102,7 @@ jobs:
           persist-credentials: false
 
       - name: set up pixi
-        uses: prefix-dev/setup-pixi@d3f436a425481402e6a95a1d1fc10331c708cd9e # v0.10.2
+        uses: prefix-dev/setup-pixi@d1af373bdf6d2a003fc7eb787cdc422fc85ab0aa # v0.11.4
         with:
           pixi-version: ${{ env.PIXI_VERSION }}
           cache: true
@@ -122,7 +122,7 @@ jobs:
           persist-credentials: false
 
       - name: set up pixi
-        uses: prefix-dev/setup-pixi@d3f436a425481402e6a95a1d1fc10331c708cd9e # v0.10.2
+        uses: prefix-dev/setup-pixi@d1af373bdf6d2a003fc7eb787cdc422fc85ab0aa # v0.11.4
         with:
           pixi-version: ${{ env.PIXI_VERSION }}
           cache: true
@@ -161,7 +161,7 @@ jobs:
           persist-credentials: false
 
       - name: set up pixi
-        uses: prefix-dev/setup-pixi@d3f436a425481402e6a95a1d1fc10331c708cd9e # v0.10.2
+        uses: prefix-dev/setup-pixi@d1af373bdf6d2a003fc7eb787cdc422fc85ab0aa # v0.11.4
         with:
           pixi-version: ${{ env.PIXI_VERSION }}
           cache: true
@@ -189,7 +189,7 @@ jobs:
           persist-credentials: false
 
       - name: set up pixi
-        uses: prefix-dev/setup-pixi@d3f436a425481402e6a95a1d1fc10331c708cd9e # v0.10.2
+        uses: prefix-dev/setup-pixi@d1af373bdf6d2a003fc7eb787cdc422fc85ab0aa # v0.11.4
         with:
           pixi-version: ${{ env.PIXI_VERSION }}
           cache: true
@@ -212,7 +212,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/r')
         run: pixi run -e wasm publish-npm
 
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: 'pkg/sourmash*.tgz'
 
@@ -228,7 +228,7 @@ jobs:
           persist-credentials: false
 
       - name: set up pixi
-        uses: prefix-dev/setup-pixi@d3f436a425481402e6a95a1d1fc10331c708cd9e # v0.10.2
+        uses: prefix-dev/setup-pixi@d1af373bdf6d2a003fc7eb787cdc422fc85ab0aa # v0.11.4
         with:
           pixi-version: ${{ env.PIXI_VERSION }}
           cache: true
@@ -256,7 +256,7 @@ jobs:
           persist-credentials: false
 
       - name: set up pixi
-        uses: prefix-dev/setup-pixi@d3f436a425481402e6a95a1d1fc10331c708cd9e # v0.10.2
+        uses: prefix-dev/setup-pixi@d1af373bdf6d2a003fc7eb787cdc422fc85ab0aa # v0.11.4
         with:
           pixi-version: ${{ env.PIXI_VERSION }}
           cache: true
@@ -280,7 +280,7 @@ jobs:
           persist-credentials: false
 
       - name: set up pixi
-        uses: prefix-dev/setup-pixi@d3f436a425481402e6a95a1d1fc10331c708cd9e # v0.10.2
+        uses: prefix-dev/setup-pixi@d1af373bdf6d2a003fc7eb787cdc422fc85ab0aa # v0.11.4
         with:
           pixi-version: ${{ env.PIXI_VERSION }}
           cache: true
