@@ -402,18 +402,24 @@ def overlap(args):
 
     notify(f"loaded one signature each from {args.signature1} and {args.signature2}")
 
+    if not sig1.minhash.scaled or not sig2.minhash.scaled:
+        error(
+            "ERROR: 'sig overlap' requires scaled (FracMinHash) sketches and "
+            "does not support num MinHash sketches."
+        )
+        sys.exit(-1)
+
     jaccard = sig1.jaccard(sig2)
 
-    # --- conditional containment info ---
-    if sig1.minhash.scaled > 0 and sig2.minhash.scaled > 0:
-        cont1 = sig1.contained_by(sig2)
-        cont2 = sig2.contained_by(sig1)
+    # --- containment and ANI info ---
+    cont1 = sig1.contained_by(sig2)
+    cont2 = sig2.contained_by(sig1)
 
-        cANI_result = sig1.containment_ani(sig2)
-        size_estimate_inaccurate = cANI_result.size_is_inaccurate
-        print("size_estimate_inaccurate:", size_estimate_inaccurate)
-        if size_estimate_inaccurate:
-            similarity_info = f"""\
+    cANI_result = sig1.containment_ani(sig2)
+    size_estimate_inaccurate = cANI_result.size_is_inaccurate
+    print("size_estimate_inaccurate:", size_estimate_inaccurate)
+    if size_estimate_inaccurate:
+        similarity_info = f"""\
 --- Similarity measures ---
 jaccard similarity:          {jaccard:.5f}
 first contained in second:   {cont1:.5f}
@@ -421,24 +427,17 @@ second contained in first:   {cont2:.5f}
 
 Note: cANI values not reported. One or more sketches contains too few hashes for accurate size estimation.
 """
-        else:
-            cANI1 = cANI_result.ani
-            cANI2 = sig2.containment_ani(sig1).ani
-            avg_cANI = (cANI1 + cANI2) / 2
+    else:
+        cANI1 = cANI_result.ani
+        cANI2 = sig2.containment_ani(sig1).ani
+        avg_cANI = (cANI1 + cANI2) / 2
 
-            similarity_info = f"""\
+        similarity_info = f"""\
 --- Similarity measures ---
 jaccard similarity:          {jaccard:.5f}
 first contained in second:   {cont1:.5f} (cANI: {cANI1:.5f})
 second contained in first:   {cont2:.5f} (cANI: {cANI2:.5f})
 average containment ANI:     {avg_cANI:.5f}
-
-"""
-    else:
-        similarity_info = f"""\
---- Similarity measures ---
-jaccard similarity:          {jaccard:.5f}
-containment and ANI not available (one or both signatures are not scaled)
 
 """
 
