@@ -111,7 +111,7 @@ impl Nodegraph {
         let mut is_new_kmer = false;
 
         for (i, bitset) in self.bs.iter_mut().enumerate() {
-            if bitset.len() == 0 {
+            if bitset.is_empty() {
                 continue;
             }
             let bin = hash % bitset.len() as u64;
@@ -134,7 +134,7 @@ impl Nodegraph {
             return 0;
         }
         for bitset in &self.bs {
-            if bitset.len() == 0 {
+            if bitset.is_empty() {
                 return 0;
             }
             let bin = hash % bitset.len() as u64;
