@@ -1796,6 +1796,39 @@ def test_remove_minhash_from_itself(track_abundance, n_hashes):
     assert signature.SourmashSignature(mh).md5sum() == empty_sig.md5sum()
 
 
+@pytest.mark.parametrize("n_hashes", [5, 20])
+def test_add_minhash_to_itself(track_abundance, n_hashes):
+    mh = MinHash(0, 10, track_abundance=track_abundance, scaled=1)
+    if track_abundance:
+        mh.set_abundances({h: 3 for h in range(n_hashes)})
+    else:
+        mh.add_many(range(n_hashes))
+
+    mh.add_many(mh)
+
+    abundance = 4 if track_abundance else 1
+    assert mh.hashes == {h: abundance for h in range(n_hashes)}
+
+
+@pytest.mark.parametrize("n_hashes", [5, 20])
+def test_merge_minhash_with_itself(track_abundance, n_hashes):
+    mh = MinHash(0, 10, track_abundance=track_abundance, scaled=1)
+    if track_abundance:
+        mh.set_abundances({h: 3 for h in range(n_hashes)})
+    else:
+        mh.add_many(range(n_hashes))
+
+    mh.merge(mh)
+
+    abundance = 6 if track_abundance else 1
+    assert mh.hashes == {h: abundance for h in range(n_hashes)}
+
+    mh += mh
+
+    abundance = 12 if track_abundance else 1
+    assert mh.hashes == {h: abundance for h in range(n_hashes)}
+
+
 def test_add_many(track_abundance):
     a = MinHash(0, 10, track_abundance=track_abundance, scaled=scaled8)
     b = MinHash(0, 10, track_abundance=track_abundance, scaled=scaled8)

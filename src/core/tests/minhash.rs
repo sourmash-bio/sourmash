@@ -1092,7 +1092,6 @@ fn clear_resets_md5sum() {
     assert_eq!(btree.md5sum(), empty_md5sum);
 }
 
-
 #[test]
 fn clone_keeps_md5sum() {
     let mut mh = scaled_minhash(&[1, 2, 3], false);

@@ -404,6 +404,15 @@ unsafe fn kmerminhash_hash_function_set(ptr: *mut SourmashKmerMinHash, hash_func
 
 ffi_fn! {
 unsafe fn kmerminhash_merge(ptr: *mut SourmashKmerMinHash, other: *const SourmashKmerMinHash) -> Result<()> {
+    // safety: if both point to same minhash, cannot take shared and mutable ref
+    // because that is undefined behavior.
+    // merge with a copy instead.
+    if std::ptr::eq(ptr, other) {
+        let mh = SourmashKmerMinHash::as_rust_mut(ptr);
+        let copy = mh.clone();
+        mh.merge(&copy)?;
+        return Ok(());
+    }
     let mh = SourmashKmerMinHash::as_rust_mut(ptr);
     let other_mh = SourmashKmerMinHash::as_rust(other);
     mh.merge(other_mh)?;
@@ -426,6 +435,14 @@ pub unsafe extern "C" fn kmerminhash_is_compatible(
 ffi_fn! {
 unsafe fn kmerminhash_add_from(ptr: *mut SourmashKmerMinHash, other: *const SourmashKmerMinHash)
     -> Result<()> {
+    // safety: if both point to same minhash, cannot take shared and mutable ref
+    // because that is undefined behavior.
+    // merge with a copy instead.
+    if std::ptr::eq(ptr, other) {
+        let mh = SourmashKmerMinHash::as_rust_mut(ptr);
+        let copy = mh.clone();
+        mh.add_from(&copy)?;
+    }
     let mh = SourmashKmerMinHash::as_rust_mut(ptr);
     let other_mh = SourmashKmerMinHash::as_rust(other);
     mh.add_from(other_mh)
