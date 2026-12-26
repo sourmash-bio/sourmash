@@ -441,7 +441,7 @@ unsafe fn kmerminhash_add_from(ptr: *mut SourmashKmerMinHash, other: *const Sour
     if std::ptr::eq(ptr, other) {
         let mh = SourmashKmerMinHash::as_rust_mut(ptr);
         let copy = mh.clone();
-        mh.add_from(&copy)?;
+        return mh.add_from(&copy);
     }
     let mh = SourmashKmerMinHash::as_rust_mut(ptr);
     let other_mh = SourmashKmerMinHash::as_rust(other);
