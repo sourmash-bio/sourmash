@@ -437,7 +437,7 @@ unsafe fn kmerminhash_add_from(ptr: *mut SourmashKmerMinHash, other: *const Sour
     -> Result<()> {
     // safety: if both point to same minhash, cannot take shared and mutable ref
     // because that is undefined behavior.
-    // merge with a copy instead.
+    // add from a copy instead.
     if std::ptr::eq(ptr, other) {
         let mh = SourmashKmerMinHash::as_rust_mut(ptr);
         let copy = mh.clone();
