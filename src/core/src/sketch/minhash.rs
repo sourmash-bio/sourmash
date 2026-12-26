@@ -82,7 +82,7 @@ impl Clone for KmerMinHash {
             max_hash: self.max_hash,
             mins: self.mins.clone(),
             abunds: self.abunds.clone(),
-            md5sum: Mutex::new(Some(self.md5sum())),
+            md5sum: Mutex::new(self.md5sum.lock().unwrap().clone()),
         }
     }
 }

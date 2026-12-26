@@ -1065,3 +1065,16 @@ fn clear_resets_md5sum() {
     assert_eq!(mh.md5sum(), empty_md5sum);
     assert_eq!(btree.md5sum(), empty_md5sum);
 }
+
+
+#[test]
+fn clone_keeps_md5sum() {
+    let mut mh = scaled_minhash(&[1, 2, 3], false);
+    let uncached_clone = mh.clone();
+    assert_eq!(uncached_clone.md5sum(), mh.md5sum());
+
+    let cached_clone = mh.clone();
+    mh.remove_hash(2);
+    assert_eq!(cached_clone.md5sum(), uncached_clone.md5sum());
+    assert_ne!(cached_clone.md5sum(), mh.md5sum());
+}
