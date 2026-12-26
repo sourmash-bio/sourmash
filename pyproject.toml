@@ -385,7 +385,7 @@ cmd = "maturin develop --uv"
 
 [tool.pixi.feature.wasm.dependencies]
 rust-std-wasm32-unknown-unknown = "*"
-nodejs = "~=20.0"
+nodejs = "~=24.5"
 
 [tool.pixi.feature.wasm.tasks.build-wasm]
 cmd = "wasm-pack build src/core -d ../../pkg -- --features 'niffler/wasm'"
