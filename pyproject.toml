@@ -351,7 +351,7 @@ wasm-pack = "~=0.14.0"
 rocksdb = "~=10.4.0"
 
 [tool.pixi.feature.dev.tasks.install-tools]
-cmd = "cargo binstall -y cargo-feature-combinations && cargo binstall -y cbindgen --version 0.29.2"
+cmd = "cargo binstall -y cargo-feature-combinations --locked && cargo binstall -y cbindgen --version 0.29.2"
 
 [tool.pixi.feature.dev.tasks.semver-check]
 cmd = "cargo semver-checks check-release --default-features --features branchwater"
