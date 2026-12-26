@@ -648,6 +648,32 @@ fn merge_empty_scaled() {
 }
 
 #[test]
+fn merge_with_noabund_sketch_drops_abundances() {
+    let mut a = KmerMinHash::new(1, 6, HashFunctions::Murmur64Dna, 42, true, 0);
+    let mut b = KmerMinHashBTree::new(1, 6, HashFunctions::Murmur64Dna, 42, true, 0);
+    for (hash, abundance) in [(10, 5), (30, 7)] {
+        a.add_hash_with_abundance(hash, abundance);
+        b.add_hash_with_abundance(hash, abundance);
+    }
+
+    let mut c = KmerMinHash::new(1, 6, HashFunctions::Murmur64Dna, 42, false, 0);
+    let mut d = KmerMinHashBTree::new(1, 6, HashFunctions::Murmur64Dna, 42, false, 0);
+    c.add_hash(20);
+    d.add_hash(20);
+
+    a.merge(&c).unwrap();
+    b.merge(&d).unwrap();
+
+    assert_eq!(a.mins(), vec![10, 20, 30]);
+    assert_eq!(a.abunds(), None);
+    assert!(!a.track_abundance());
+
+    assert_eq!(b.mins(), vec![10, 20, 30]);
+    assert_eq!(b.abunds(), None);
+    assert!(!b.track_abundance());
+}
+
+#[test]
 fn check_errors() {
     let scaled = 10;
     let mut a = KmerMinHash::new(scaled, 6, HashFunctions::Murmur64Dna, 42, false, 0);
@@ -969,4 +995,111 @@ fn test_scaled_downsampling_kmerminhashbtree() {
     // upsampling not ok
     let e = mh.clone().downsample_scaled(1).unwrap_err();
     assert!(matches!(e, sourmash::Error::CannotUpsampleScaled));
+}
+
+fn scaled_minhash(hashes: &[u64], track_abundance: bool) -> KmerMinHash {
+    let mut mh = KmerMinHash::new(1, 21, HashFunctions::Murmur64Dna, 42, track_abundance, 0);
+    mh.add_many(hashes).unwrap();
+    mh
+}
+
+#[test]
+fn remove_from_keeps_other_hashes_and_abundances() {
+    let mut mh = KmerMinHash::new(1, 21, HashFunctions::Murmur64Dna, 42, true, 0);
+    for hash in 1..=20 {
+        mh.add_hash_with_abundance(hash, hash * 10);
+    }
+    let stale_md5sum = mh.md5sum();
+    let evens: Vec<u64> = (2..=20).step_by(2).collect();
+    let odds: Vec<u64> = (1..=20).step_by(2).collect();
+
+    mh.remove_from(&scaled_minhash(&evens, false)).unwrap();
+
+    assert_eq!(mh.mins(), odds);
+    assert_eq!(
+        mh.abunds(),
+        Some(odds.iter().map(|hash| hash * 10).collect())
+    );
+    assert_ne!(mh.md5sum(), stale_md5sum);
+    assert_eq!(mh.md5sum(), scaled_minhash(&odds, false).md5sum());
+}
+
+#[test]
+fn remove_from_without_common_hashes() {
+    let hashes: Vec<u64> = (1..=20).collect();
+    let other_hashes: Vec<u64> = (101..=120).collect();
+    let mut mh = scaled_minhash(&hashes, true);
+    let md5sum = mh.md5sum();
+
+    mh.remove_from(&scaled_minhash(&other_hashes, false))
+        .unwrap();
+
+    assert_eq!(mh.mins(), hashes);
+    assert_eq!(mh.abunds(), Some(vec![1; 20]));
+    assert_eq!(mh.md5sum(), md5sum);
+}
+
+#[test]
+fn remove_from_superset_empties_sketch() {
+    let hashes: Vec<u64> = (1..=20).collect();
+    let superset: Vec<u64> = (0..=30).collect();
+    let mut mh = scaled_minhash(&hashes, true);
+    mh.md5sum();
+
+    mh.remove_from(&scaled_minhash(&superset, false)).unwrap();
+
+    assert!(mh.is_empty());
+    assert_eq!(mh.abunds(), Some(vec![]));
+    assert_eq!(mh.md5sum(), scaled_minhash(&[], false).md5sum());
+}
+
+proptest! {
+#[test]
+fn remove_from_matches_remove_hash(
+    hashes in vec(0u64..500, 0..300),
+    to_remove in vec(0u64..500, 0..300),
+    track_abundance in proptest::bool::ANY,
+) {
+    let mut a = scaled_minhash(&hashes, track_abundance);
+    // The clone caches the md5sum in both sketches.
+    let mut b = a.clone();
+    let other = scaled_minhash(&to_remove, false);
+
+    a.remove_from(&other).unwrap();
+    for hash in other.mins() {
+        b.remove_hash(hash);
+    }
+
+    assert_eq!(a.mins(), b.mins());
+    assert_eq!(a.abunds(), b.abunds());
+    assert_eq!(a.md5sum(), scaled_minhash(&a.mins(), false).md5sum());
+}
+}
+
+#[test]
+fn clear_resets_md5sum() {
+    let mut mh = scaled_minhash(&[1, 2, 3], false);
+    let mut btree = KmerMinHashBTree::new(1, 21, HashFunctions::Murmur64Dna, 42, false, 0);
+    btree.add_many(&[1, 2, 3]).unwrap();
+    mh.md5sum();
+    btree.md5sum();
+
+    mh.clear();
+    btree.clear();
+
+    let empty_md5sum = scaled_minhash(&[], false).md5sum();
+    assert_eq!(mh.md5sum(), empty_md5sum);
+    assert_eq!(btree.md5sum(), empty_md5sum);
+}
+
+#[test]
+fn clone_keeps_md5sum() {
+    let mut mh = scaled_minhash(&[1, 2, 3], false);
+    let uncached_clone = mh.clone();
+    assert_eq!(uncached_clone.md5sum(), mh.md5sum());
+
+    let cached_clone = mh.clone();
+    mh.remove_hash(2);
+    assert_eq!(cached_clone.md5sum(), uncached_clone.md5sum());
+    assert_ne!(cached_clone.md5sum(), mh.md5sum());
 }
