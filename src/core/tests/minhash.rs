@@ -1049,3 +1049,19 @@ fn remove_from_matches_remove_hash(
     assert_eq!(a.md5sum(), scaled_minhash(&a.mins(), false).md5sum());
 }
 }
+
+#[test]
+fn clear_resets_md5sum() {
+    let mut mh = scaled_minhash(&[1, 2, 3], false);
+    let mut btree = KmerMinHashBTree::new(1, 21, HashFunctions::Murmur64Dna, 42, false, 0);
+    btree.add_many(&[1, 2, 3]).unwrap();
+    mh.md5sum();
+    btree.md5sum();
+
+    mh.clear();
+    btree.clear();
+
+    let empty_md5sum = scaled_minhash(&[], false).md5sum();
+    assert_eq!(mh.md5sum(), empty_md5sum);
+    assert_eq!(btree.md5sum(), empty_md5sum);
+}

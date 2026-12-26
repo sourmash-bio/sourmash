@@ -249,6 +249,7 @@ impl KmerMinHash {
         if let Some(ref mut abunds) = self.abunds {
             abunds.clear();
         }
+        self.reset_md5sum();
     }
 
     pub fn is_empty(&self) -> bool {
@@ -1304,6 +1305,7 @@ impl KmerMinHashBTree {
             abunds.clear();
         }
         self.current_max = 0;
+        self.reset_md5sum();
     }
 
     pub fn is_empty(&self) -> bool {
