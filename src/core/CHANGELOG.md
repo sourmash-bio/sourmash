@@ -23,10 +23,7 @@ Changes/additions:
 Updates:
 
 * Update fixedbitset to 0.5 (#4033)
-* Build(deps-rs): Bump the dependencies group with 4 updates (#3956)
-* Build(deps-rs): Bump the dependencies group with 2 updates (#3960)
-* Build(deps-rs): Bump the dependencies group with 2 updates (#4015)
-* Build(deps-rs): Bump the dependencies group across 1 directory with 10 updates (#4041)
+* Dependabot dependencies bumps (#3956 #3960 #4015 #4041)
 
 ## [0.23.0] - 2026-06-07
 
