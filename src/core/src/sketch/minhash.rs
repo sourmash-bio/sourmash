@@ -436,6 +436,8 @@ impl KmerMinHash {
             return Ok(());
         }
 
+        debug_assert!(other.mins.is_sorted(), "hashes to remove are not sorted");
+
         // Find the first deletion without scanning self when nothing overlaps.
         let Some((first_remove, first_read)) = other
             .mins
@@ -463,13 +465,11 @@ impl KmerMinHash {
                 kept += 1;
             }
         }
-        if kept != self.mins.len() {
-            self.mins.truncate(kept);
-            if let Some(abunds) = self.abunds.as_mut() {
-                abunds.truncate(kept);
-            }
-            self.reset_md5sum();
+        self.mins.truncate(kept);
+        if let Some(abunds) = self.abunds.as_mut() {
+            abunds.truncate(kept);
         }
+        self.reset_md5sum();
         Ok(())
     }
 

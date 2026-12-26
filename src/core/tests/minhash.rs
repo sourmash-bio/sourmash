@@ -1077,6 +1077,21 @@ fn remove_from_matches_remove_hash(
 }
 
 #[test]
+#[cfg(debug_assertions)]
+#[should_panic(expected = "hashes to remove are not sorted")]
+fn remove_from_rejects_unsorted_hashes() {
+    let hashes: Vec<u64> = (1..=20).collect();
+    let mut mh = scaled_minhash(&hashes, false);
+    let unsorted = KmerMinHash::builder()
+        .num(0)
+        .ksize(21)
+        .mins((11..=20).rev().collect::<Vec<u64>>())
+        .build();
+
+    mh.remove_from(&unsorted).unwrap();
+}
+
+#[test]
 fn clear_resets_md5sum() {
     let mut mh = scaled_minhash(&[1, 2, 3], false);
     let mut btree = KmerMinHashBTree::new(1, 21, HashFunctions::Murmur64Dna, 42, false, 0);
@@ -1102,4 +1117,22 @@ fn clone_keeps_md5sum() {
     mh.remove_hash(2);
     assert_eq!(cached_clone.md5sum(), uncached_clone.md5sum());
     assert_ne!(cached_clone.md5sum(), mh.md5sum());
+}
+
+#[test]
+fn first_hash_resets_md5sum() {
+    for track_abundance in [false, true] {
+        let mut mh = scaled_minhash(&[], track_abundance);
+        let mut btree =
+            KmerMinHashBTree::new(1, 21, HashFunctions::Murmur64Dna, 42, track_abundance, 0);
+        let empty_md5sum = mh.md5sum();
+        btree.md5sum();
+
+        mh.add_hash(5);
+        btree.add_hash(5);
+
+        assert_ne!(mh.md5sum(), empty_md5sum);
+        assert_eq!(mh.md5sum(), scaled_minhash(&[5], false).md5sum());
+        assert_eq!(btree.md5sum(), mh.md5sum());
+    }
 }
