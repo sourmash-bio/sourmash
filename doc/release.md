@@ -180,7 +180,7 @@ cd ../../testenv2
 deactivate
 source bin/activate
 python -m pip install build
-python -m pip install -e git+https://github.com/sourmash-bio/sourmash.git@release/v${new_version}#egg=sourmash[test]
+python -m pip install -e "sourmash[test] @ git+https://github.com/sourmash-bio/sourmash.git@release/v${new_version}"
 cd src/sourmash
 pytest && cargo test
 make dist

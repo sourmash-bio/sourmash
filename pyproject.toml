@@ -9,7 +9,7 @@ build-backend = 'maturin'
 name = "sourmash"
 description = "tools for comparing biological sequences with k-mer sketches"
 readme = "README.md"
-version = "4.9.5-dev"
+version = "4.10.0"
 license = "BSD-3-Clause"
 
 authors = [
@@ -190,11 +190,11 @@ python-source = "src"
 manifest-path = "src/core/Cargo.toml"
 bindings = "cffi"
 include = [
-  { path = "include/sourmash.h", format = ["sdist","wheel"] },
+  { path = "include/sourmash.h", format = ["sdist"] },
   { path = "requirements.txt", format = ["sdist"] },
   { path = "Cargo.*", format = ["sdist"] },
   { path = "tests/**/*", format = ["sdist"] },
-  { path = "CITATION.cff", format = ["sdist", "wheel"] },
+  { path = "CITATION.cff", format = ["sdist"] },
   { path = "LICENSE", format = ["sdist"] },
 ]
 exclude = [
