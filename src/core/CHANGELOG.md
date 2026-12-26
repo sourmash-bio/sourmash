@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [unreleased]
 
+## [0.24.0] - 2026-12-26
+
+MSRV: 1.85
+
+Changes/additions:
+
+* Add abundance-weighted Bray-Curtis similarity (#3941)
+* Speed up bulk MinHash removals (#4013)
+* Fix Datasets parsing ambiguity (#4003)
+* Improve numerical stability, MD5 cache invalidation, and boundary condition handling (#3987)
+* fix: remove_from, add_from, and merge (#4050)
+* fix: check for sorted hashes, remove always-true if condition (#4051)
+
+Updates:
+
+* Update fixedbitset to 0.5 (#4033)
+* Build(deps-rs): Bump the dependencies group with 4 updates (#3956)
+* Build(deps-rs): Bump the dependencies group with 2 updates (#3960)
+* Build(deps-rs): Bump the dependencies group with 2 updates (#4015)
+* Build(deps-rs): Bump the dependencies group across 1 directory with 10 updates (#4041)
+
+## [0.23.0] - 2026-06-07
+
+MSRV: 1.85
+
+Changes/additions:
+
+* Fix: RoaringBitmap unknown cookie error (#3945)
+* Re-enable `repair`, to recover from a corrupt dataset list
+* `counter_for_query`, `prepare_gather_counters` and `load_hashes` return a `Result`
+* `stats_for_cf` reports `failed_keys` in a full check
+
+Updates:
+
+* Build(deps-rs): Bump the dependencies group across 1 directory with 6 updates (#3914)
+* Build(deps-rs): Bump rand from 0.10.0 to 0.10.1 (#3928)
+* Build(deps-rs): Bump the dependencies group across 1 directory with 5 updates (#3931)
+* Build(deps-rs): Bump the dependencies group with 3 updates (#3938)
+
 ## [0.22.0] - 2026-04-04
 
 MSRV: 1.85
@@ -590,7 +629,12 @@ Fixed:
 - Fix mem leak in get_mins (#807)
 - Fixes for WASI and WASM compilation (#771) (#723)
 
-[unreleased]: https://github.com/sourmash-bio/sourmash/compare/r0.19.0...HEAD
+[unreleased]: https://github.com/sourmash-bio/sourmash/compare/r0.24.0...HEAD
+[0.24.0]: https://github.com/sourmash-bio/sourmash/compare/r0.23.0...r0.24.0
+[0.23.0]: https://github.com/sourmash-bio/sourmash/compare/r0.22.0...r0.23.0
+[0.22.0]: https://github.com/sourmash-bio/sourmash/compare/r0.21.0...r0.22.0
+[0.21.0]: https://github.com/sourmash-bio/sourmash/compare/r0.20.0...r0.21.0
+[0.20.0]: https://github.com/sourmash-bio/sourmash/compare/r0.19.0...r0.20.0
 [0.19.0]: https://github.com/sourmash-bio/sourmash/compare/r0.18.0...r0.19.0
 [0.18.0]: https://github.com/sourmash-bio/sourmash/compare/r0.17.2...r0.18.0
 [0.17.2]: https://github.com/sourmash-bio/sourmash/compare/r0.17.1...r0.17.2
