@@ -4051,21 +4051,57 @@ def test_sig_overlap_abund(runtmp):
 
 
 def test_sig_overlap_num(runtmp):
-    # test sig overlap with num signatures
+    # sig overlap should fail cleanly on num MinHash sketches
     c = runtmp
-    # get overlap details
     sig47 = utils.get_test_data("num/47.fa.sig")
     sig63 = utils.get_test_data("num/63.fa.sig")
-    c.run_sourmash("sig", "overlap", sig47, sig63, "-k", "31")
-    out = c.last_result.out
-    print(out)
-    # md5s
-    assert "091475b51432957736461bed0a02937f" in out
-    assert "89dc40f63698afbf06e3db9d3c9c3dd8" in out
 
-    assert "jaccard similarity:          0.35000" in out
-    assert "containment and ANI not available (signatures are not scaled)"
-    assert "number of hashes in common:  247"
+    with pytest.raises(SourmashCommandFailed):
+        c.run_sourmash("sig", "overlap", sig47, sig63, "-k", "31")
+
+    assert c.last_result.status == -1
+    assert (
+        "ERROR: 'sig overlap' requires scaled (FracMinHash) sketches and "
+        "does not support num MinHash sketches." in c.last_result.err
+    )
+    assert c.last_result.out == ""
+
+
+def test_sig_overlap_num_abund(runtmp):
+    # sig overlap should fail cleanly on num MinHash sketches with abundance
+    mh = sourmash.MinHash(50, 31, track_abundance=True)
+    mh.set_abundances({11: 3, 12: 4})
+    path = runtmp.output("num-abund.sig")
+    with open(path, "wb") as fp:
+        save_signatures_to_json([sourmash.SourmashSignature(mh)], fp)
+
+    with pytest.raises(SourmashCommandFailed):
+        runtmp.run_sourmash("sig", "overlap", path, path)
+
+    assert runtmp.last_result.status == -1
+    assert (
+        "ERROR: 'sig overlap' requires scaled (FracMinHash) sketches and "
+        "does not support num MinHash sketches." in runtmp.last_result.err
+    )
+    assert runtmp.last_result.out == ""
+
+
+@pytest.mark.parametrize("swap", [False, True])
+def test_sig_overlap_mixed_num_and_scaled(runtmp, swap):
+    # sig overlap should fail cleanly when either signature is a num MinHash
+    num_sig = utils.get_test_data("num/47.fa.sig")
+    scaled_sig = utils.get_test_data("63.fa.sig")
+    first, second = (scaled_sig, num_sig) if swap else (num_sig, scaled_sig)
+
+    with pytest.raises(SourmashCommandFailed):
+        runtmp.run_sourmash("sig", "overlap", first, second, "-k", "31")
+
+    assert runtmp.last_result.status == -1
+    assert (
+        "ERROR: 'sig overlap' requires scaled (FracMinHash) sketches and "
+        "does not support num MinHash sketches." in runtmp.last_result.err
+    )
+    assert runtmp.last_result.out == ""
 
 
 @utils.in_tempdir
