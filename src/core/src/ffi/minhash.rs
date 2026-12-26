@@ -435,6 +435,12 @@ unsafe fn kmerminhash_add_from(ptr: *mut SourmashKmerMinHash, other: *const Sour
 ffi_fn! {
     unsafe fn kmerminhash_remove_from(ptr: *mut SourmashKmerMinHash, other: *const SourmashKmerMinHash)
     -> Result<()> {
+        // safety: need to check if both pointers are the same,
+        // because doing both shared and mut ref to same sketch is undefined behavior...
+        if std::ptr::eq(ptr, other) {
+            SourmashKmerMinHash::as_rust_mut(ptr).clear();
+            return Ok(());
+        }
         let mh = SourmashKmerMinHash::as_rust_mut(ptr);
         let other_mh = SourmashKmerMinHash::as_rust(other);
         mh.remove_from(other_mh)
