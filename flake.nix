@@ -88,7 +88,7 @@
             commonArgs
             // rec {
               pname = "sourmash";
-              version = "4.10.0";
+              version = "4.10.1-dev";
               format = "pyproject";
 
               cargoDeps = rustPlatform.importCargoLock {

@@ -211,7 +211,7 @@ Wait for the
 [various cibuildwheel actions](https://github.com/sourmash-bio/sourmash/actions)
 to finish and upload; the
 [latest release](https://github.com/sourmash-bio/sourmash/releases)
-should have nine wheel files attached to it.
+should have five wheel files attached to it.
 
 6\. Remove release candidate tags
 
