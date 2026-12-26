@@ -648,6 +648,32 @@ fn merge_empty_scaled() {
 }
 
 #[test]
+fn merge_with_noabund_sketch_drops_abundances() {
+    let mut a = KmerMinHash::new(1, 6, HashFunctions::Murmur64Dna, 42, true, 0);
+    let mut b = KmerMinHashBTree::new(1, 6, HashFunctions::Murmur64Dna, 42, true, 0);
+    for (hash, abundance) in [(10, 5), (30, 7)] {
+        a.add_hash_with_abundance(hash, abundance);
+        b.add_hash_with_abundance(hash, abundance);
+    }
+
+    let mut c = KmerMinHash::new(1, 6, HashFunctions::Murmur64Dna, 42, false, 0);
+    let mut d = KmerMinHashBTree::new(1, 6, HashFunctions::Murmur64Dna, 42, false, 0);
+    c.add_hash(20);
+    d.add_hash(20);
+
+    a.merge(&c).unwrap();
+    b.merge(&d).unwrap();
+
+    assert_eq!(a.mins(), vec![10, 20, 30]);
+    assert_eq!(a.abunds(), None);
+    assert!(!a.track_abundance());
+
+    assert_eq!(b.mins(), vec![10, 20, 30]);
+    assert_eq!(b.abunds(), None);
+    assert!(!b.track_abundance());
+}
+
+#[test]
 fn check_errors() {
     let scaled = 10;
     let mut a = KmerMinHash::new(scaled, 6, HashFunctions::Murmur64Dna, 42, false, 0);

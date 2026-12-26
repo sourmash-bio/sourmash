@@ -1474,6 +1474,9 @@ impl KmerMinHashBTree {
                         abunds.get(hash).unwrap_or(&0) + oabunds.get(hash).unwrap_or(&0);
                 }
                 self.abunds = Some(new_abunds)
+            } else {
+                // if the other sketch has no abundance, the union also has no abundance
+                self.abunds = None
             }
         }
         // Better safe than sorry, but could check in other places to avoid
