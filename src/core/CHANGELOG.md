@@ -38,10 +38,7 @@ Changes/additions:
 
 Updates:
 
-* Build(deps-rs): Bump the dependencies group across 1 directory with 6 updates (#3914)
-* Build(deps-rs): Bump rand from 0.10.0 to 0.10.1 (#3928)
-* Build(deps-rs): Bump the dependencies group across 1 directory with 5 updates (#3931)
-* Build(deps-rs): Bump the dependencies group with 3 updates (#3938)
+* Dependabot dependencies bumps (#3914 #3928 #3931 #3938)
 
 ## [0.22.0] - 2026-04-04
 

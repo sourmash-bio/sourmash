@@ -190,11 +190,11 @@ python-source = "src"
 manifest-path = "src/core/Cargo.toml"
 bindings = "cffi"
 include = [
-  { path = "include/sourmash.h", format = ["sdist","wheel"] },
+  { path = "include/sourmash.h", format = ["sdist"] },
   { path = "requirements.txt", format = ["sdist"] },
   { path = "Cargo.*", format = ["sdist"] },
   { path = "tests/**/*", format = ["sdist"] },
-  { path = "CITATION.cff", format = ["sdist", "wheel"] },
+  { path = "CITATION.cff", format = ["sdist"] },
   { path = "LICENSE", format = ["sdist"] },
 ]
 exclude = [
