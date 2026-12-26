@@ -29,8 +29,7 @@ Releasing to PyPI:
 - [ ] Release tag cut
 - [ ] Release notes written
 - [ ] All five release wheels built
-- [ ] Release wheels uploaded to pypi
-- [ ] tar.gz distribution built in **clean** checkout & uploaded to pypi
+- [ ] Release wheels and sdist uploaded to pypi by the `Publish to PyPI` workflow
 
 After release to PyPI and conda-forge/bioconda packages built:
 
@@ -58,7 +57,7 @@ Create the basic build environment:
 
 ```
 conda create -y -n sourmash-rc python=3.12 pip \
-    cxx-compiler make twine tox tox-conda rust
+    cxx-compiler make tox tox-conda rust
 ```
 
 Then activate it with `conda activate sourmash-rc`.
@@ -246,49 +245,64 @@ git push --tags origin
 
 (make sure to be in the `latest` branch when creating the final tag!)
 
-3\. Upload wheels from GitHub Releases to PyPI
+3\. Publish the wheels and the sdist to PyPI
 
 [GitHub Actions will automatically build wheels and upload them to GitHub Releases](https://github.com/sourmash-bio/sourmash/actions?query=workflow%3Acibuildwheel).
-This will take about 45 minutes, or more. After they're built, they must be
-copied over to PyPI manually.
+This will take about 45 minutes, or more.
 
-You can do this in two ways: you can manually download all the files
-from [the releases page], or, if you have the
-[`GitHub CLI`](https://cli.github.com/), you can use that to download the
-packages.
+When [the releases page] shows all five wheels for the release,
+start the [`Publish to PyPI` workflow] on the release tag
+(requires the [`GitHub CLI`](https://cli.github.com/)):
+```
+gh workflow run publish_pypi.yml --ref v${new_version}
+```
+You can also select "Run workflow" on the workflow page and choose the tag.
 
-Download the wheels with the `GitHub CLI`:
-```
-mkdir -p wheel && cd wheel
-gh release download v${new_version}
-```
-or download them manually.
+The workflow does these steps:
+* build the sdist from a clean checkout of the tag.
+* download the wheels from the GitHub release.
+* check that each file has the version of the tag.
+* wait for a reviewer of the `pypi` environment to approve the upload.
+* upload all the files to PyPI (see [Trusted publishing](#trusted-publishing)).
 
-Once you have them downloaded, upload them to PyPI like so:
-```
-twine upload *.whl
-```
-twine will correctly determine the version from the filenames.
+Before you approve the upload, check the file list in the log of the
+`Collect the wheels and build the sdist` job.
 
-4\. Once the wheels are uploaded, publish the new release on PyPI (requires an authorized account).
-```
-cd ..
-make dist
-twine upload dist/sourmash-${new_version}.tar.gz
-```
+The workflow uploads the wheels before the sdist.
+Some of the conda package build steps require the source dist,
+and a new version on PyPI triggers them automatically.
 
-Two notes:
-* This must be done *after* the wheels are available, because some of
-the conda package build steps require the source dist and are automatically
-triggered when a new version shows up on PyPI.
-* make sure to do this in a completely clean checkout. If there are additional files present, they will be included in the tar.gz.
+[`Publish to PyPI` workflow]: https://github.com/sourmash-bio/sourmash/actions/workflows/publish_pypi.yml
 
-5\. Edit the release on GitHub; there will already be one associated
+4\. Edit the release on GitHub; there will already be one associated
 with the tag you pushed. Copy and paste in the release notes.
 
 Note that there will also be releases associated with the Rust `core`
 package, which is versioned differently than `sourmash`.  These will
 be of the form `rXX.YY.ZZ`, e.g. `r0.9.0`. Please just ignore them :)
+
+## Trusted publishing
+
+The publish workflows get a short-lived token from each registry with
+the GitHub OIDC identity of the workflow run.
+The repository should not store any registry token.
+
+The `Publish to PyPI` workflow publishes the Python package.
+The `Rust checks` workflow publishes the Rust crate and the NPM package
+when you push a tag of the form `rXX.YY.ZZ`.
+
+Each registry has a trusted publisher entry for the `sourmash-bio/sourmash` repository:
+
+| Registry | Package | Workflow file | GitHub environment |
+| -------- | ------- | ------------- | ------------------ |
+| [PyPI](https://docs.pypi.org/trusted-publishers/) | `sourmash` | `publish_pypi.yml` | `pypi` |
+| [crates.io](https://crates.io/docs/trusted-publishing) | `sourmash` | `rust.yml` | none |
+| [NPM](https://docs.npmjs.com/trusted-publishers) | `sourmash` | `rust.yml` | none |
+
+If you rename one of these workflow files, change the entry in the registry too.
+
+NPM accepts a trusted publisher only from npm 11.5.1 or later.
+The `wasm` pixi environment supplies that version.
 
 ## Conda-forge
 
