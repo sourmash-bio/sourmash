@@ -20,6 +20,11 @@ def subparser(subparsers):
     subparser.add_argument(
         "-f", "--force", action="store_true", help="try to load all files as signatures"
     )
+    subparser.add_argument(
+        "--flatten",
+        action="store_true",
+        help="remove abundances from the other signatures before inflating",
+    )
     add_ksize_arg(subparser)
     add_moltype_args(subparser)
     add_picklist_args(subparser)
