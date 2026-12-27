@@ -14,7 +14,7 @@ use crate::index::{GatherResult, Index, Selection, SigCounter};
 use crate::selection::Select;
 use crate::signature::SigsTrait;
 use crate::sketch::Sketch;
-use crate::sketch::minhash::{KmerMinHash, KmerMinHashBTree};
+use crate::sketch::minhash::KmerMinHash;
 use crate::storage::SigStore;
 
 /// Supports parallel search without a particular index.
@@ -250,7 +250,7 @@ impl LinearIndex {
         threshold: usize,
         orig_query: &KmerMinHash,
     ) -> std::result::Result<Vec<GatherResult>, Box<dyn std::error::Error>> {
-        let mut query = KmerMinHashBTree::from(orig_query.clone());
+        let mut query = orig_query.clone();
         let mut match_size = usize::MAX;
         let mut matches = vec![];
         let template = self.template();
@@ -269,9 +269,8 @@ impl LinearIndex {
                 break;
             };
 
-            let query_mh = KmerMinHash::from(query.clone());
             let result =
-                self.gather_round(dataset_id, match_size, &query_mh, matches.len(), orig_query)?;
+                self.gather_round(dataset_id, match_size, &query, matches.len(), orig_query)?;
 
             // Prepare counter for finding the next match by decrementing
             // all hashes found in the current match in other datasets
@@ -287,12 +286,12 @@ impl LinearIndex {
             }
             let match_mh = match_mh.expect("Couldn't find a compatible MinHash");
 
-            let (isect_hashes, _) = match_mh.intersection(&query_mh)?;
+            let (isect_hashes, _) = match_mh.intersection(&query)?;
             let mut isect_mh = match_mh.clone();
             isect_mh.clear();
             let _ = isect_mh.add_many(&isect_hashes);
 
-            query.remove_many(isect_mh.iter_mins().copied())?;
+            query.remove_from(&isect_mh)?;
 
             // CTB: could redo this entire loop using a CounterGather-style
             // struct, with peek/consume, I 'spose.

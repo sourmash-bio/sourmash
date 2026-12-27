@@ -21,7 +21,7 @@ use crate::index::{GatherResult, Index, SigCounter};
 use crate::prelude::*;
 use crate::signature::{Signature, SigsTrait};
 use crate::sketch::Sketch;
-use crate::sketch::minhash::{KmerMinHash, KmerMinHashBTree};
+use crate::sketch::minhash::KmerMinHash;
 
 pub struct MemRevIndex {
     linear: LinearIndex,
@@ -289,7 +289,7 @@ impl RevIndexOps for MemRevIndex {
         let match_size = usize::MAX;
         let mut matches = vec![];
 
-        let mut running_query = KmerMinHashBTree::from(orig_query.clone());
+        let mut running_query = orig_query.clone();
         while match_size > threshold && !cg.is_empty() {
             let next_match = cg.peek(threshold);
             if next_match.is_none() {
@@ -299,25 +299,24 @@ impl RevIndexOps for MemRevIndex {
 
             // eprintln!("dataset_id: {} {}", dataset_id, match_size);
 
-            let query_mh = KmerMinHash::from(running_query.clone());
             let result = self.linear.gather_round(
                 dataset_id,
                 match_size,
-                &query_mh,
+                &running_query,
                 matches.len(),
                 orig_query,
             )?;
             if let Some(Sketch::MinHash(match_mh)) =
                 result.match_.select_sketch(self.linear.template())
             {
-                let (matched_hashes, _) = match_mh.intersection(&query_mh)?;
+                let (matched_hashes, _) = match_mh.intersection(&running_query)?;
                 let mut isect_mh = match_mh.clone();
                 isect_mh.clear();
                 isect_mh.add_many(&matched_hashes)?;
 
                 cg.consume(&isect_mh);
                 matches.push(result);
-                running_query.remove_many(isect_mh.iter_mins().copied())?;
+                running_query.remove_from(&isect_mh)?;
             } else {
                 unimplemented!()
             }

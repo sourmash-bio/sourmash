@@ -22,7 +22,7 @@ use crate::index::{GatherResult, SigCounter, calculate_gather_stats};
 use crate::manifest::Manifest;
 use crate::prelude::*;
 use crate::sketch::Sketch;
-use crate::sketch::minhash::{KmerMinHash, KmerMinHashBTree};
+use crate::sketch::minhash::KmerMinHash;
 use crate::storage::{
     InnerStorage, RocksDBStorage, Storage,
     rocksdb::{ALL_CFS, DB, HASHES, METADATA, cf_descriptors, db_options},
@@ -497,7 +497,7 @@ impl RevIndexOps for DiskRevIndex {
     ) -> Result<Vec<GatherResult>> {
         let match_size = usize::MAX;
         let mut matches = vec![];
-        let mut query = KmerMinHashBTree::from(orig_query.clone());
+        let mut query = orig_query.clone();
         let mut sum_weighted_found = 0;
         let _selection = selection.unwrap_or_else(|| self.collection.selection());
         let total_weighted_hashes = orig_query.sum_abunds();
@@ -529,12 +529,12 @@ impl RevIndexOps for DiskRevIndex {
                 .downsample_scaled(max_scaled)
                 .expect("cannot downsample match");
 
-            // repeatedly downsample query, then extract to KmerMinHash
+            // repeatedly downsample query, then copy it
             // => calculate_gather_stats
             query = query
                 .downsample_scaled(max_scaled)
                 .expect("cannot downsample query");
-            let query_mh = KmerMinHash::from(query.clone());
+            let query_mh = query.clone();
 
             // just calculate essentials here
             let gather_result_rank = matches.len() as u32;
@@ -568,7 +568,7 @@ impl RevIndexOps for DiskRevIndex {
             // Prepare counter for finding the next match by decrementing
             // all hashes found in the current match in other datasets
             // TODO: not used at the moment, so just skip.
-            query.remove_many(isect_mh.iter_mins().copied())?; // is there a better way?
+            query.remove_from(&isect_mh)?;
 
             cg.consume(&isect_mh);
         }

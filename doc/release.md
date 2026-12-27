@@ -180,7 +180,7 @@ cd ../../testenv2
 deactivate
 source bin/activate
 python -m pip install build
-python -m pip install -e git+https://github.com/sourmash-bio/sourmash.git@release/v${new_version}#egg=sourmash[test]
+python -m pip install -e "sourmash[test] @ git+https://github.com/sourmash-bio/sourmash.git@release/v${new_version}"
 cd src/sourmash
 pytest && cargo test
 make dist
@@ -211,7 +211,7 @@ Wait for the
 [various cibuildwheel actions](https://github.com/sourmash-bio/sourmash/actions)
 to finish and upload; the
 [latest release](https://github.com/sourmash-bio/sourmash/releases)
-should have nine wheel files attached to it.
+should have five wheel files attached to it.
 
 6\. Remove release candidate tags
 
