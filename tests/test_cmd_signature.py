@@ -788,6 +788,33 @@ def test_sig_inflate_4_picklist(runtmp):
     assert actual_inflate_sig.minhash == test_mh
 
 
+def test_sig_inflate_abund_needs_flatten(runtmp):
+    # sigs that already have abundances are refused without --flatten
+    sig47 = utils.get_test_data("track_abund/47.fa.sig")
+    sig63 = utils.get_test_data("track_abund/63.fa.sig")
+
+    with pytest.raises(SourmashCommandFailed) as exc:
+        runtmp.run_sourmash("sig", "inflate", sig47, sig63)
+
+    assert "use --flatten" in str(exc.value)
+
+
+def test_sig_inflate_abund_flatten(runtmp):
+    # --flatten gives the same result as flattening first
+    sig47 = utils.get_test_data("track_abund/47.fa.sig")
+    sig63 = utils.get_test_data("track_abund/63.fa.sig")
+    runtmp.run_sourmash("sig", "inflate", sig47, sig63, "--flatten")
+    actual = load_one_signature_from_json(runtmp.last_result.out)
+
+    runtmp.run_sourmash("sig", "flatten", sig63, "-o", "flat.sig")
+    runtmp.run_sourmash("sig", "inflate", sig47, "flat.sig")
+    expected = load_one_signature_from_json(runtmp.last_result.out)
+
+    assert actual.minhash.track_abundance
+    assert actual.name == expected.name
+    assert actual.minhash == expected.minhash
+
+
 def test_sig_inflate_5_bad_moltype(runtmp):
     # should fail when no signatures match moltype
     sig47 = utils.get_test_data("track_abund/47.fa.sig")

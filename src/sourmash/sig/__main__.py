@@ -668,7 +668,16 @@ def inflate(args):
 
     with sourmash_args.SaveSignaturesToLocation(args.output) as save_sigs:
         for sigobj, sigloc in loader:
-            inflated_mh = sigobj.minhash.inflate(inflate_from_mh)
+            mh = sigobj.minhash
+            if mh.track_abundance:
+                if not args.flatten:
+                    error(
+                        "Cannot use inflate on signatures with abundance tracking; use --flatten to replace their abundances."
+                    )
+                    sys.exit(1)
+                mh = mh.flatten()
+
+            inflated_mh = mh.inflate(inflate_from_mh)
             inflated_sigobj = sourmash.SourmashSignature(inflated_mh, name=sigobj.name)
 
             save_sigs.add(inflated_sigobj)
