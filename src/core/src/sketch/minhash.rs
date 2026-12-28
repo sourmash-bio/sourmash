@@ -82,7 +82,7 @@ impl Clone for KmerMinHash {
             max_hash: self.max_hash,
             mins: self.mins.clone(),
             abunds: self.abunds.clone(),
-            md5sum: Mutex::new(Some(self.md5sum())),
+            md5sum: Mutex::new(self.md5sum.lock().unwrap().clone()),
         }
     }
 }
@@ -249,6 +249,7 @@ impl KmerMinHash {
         if let Some(ref mut abunds) = self.abunds {
             abunds.clear();
         }
+        self.reset_md5sum();
     }
 
     pub fn is_empty(&self) -> bool {
@@ -435,6 +436,8 @@ impl KmerMinHash {
             return Ok(());
         }
 
+        debug_assert!(other.mins.is_sorted(), "hashes to remove are not sorted");
+
         // Find the first deletion without scanning self when nothing overlaps.
         let Some((first_remove, first_read)) = other
             .mins
@@ -462,13 +465,11 @@ impl KmerMinHash {
                 kept += 1;
             }
         }
-        if kept != self.mins.len() {
-            self.mins.truncate(kept);
-            if let Some(abunds) = self.abunds.as_mut() {
-                abunds.truncate(kept);
-            }
-            self.reset_md5sum();
+        self.mins.truncate(kept);
+        if let Some(abunds) = self.abunds.as_mut() {
+            abunds.truncate(kept);
         }
+        self.reset_md5sum();
         Ok(())
     }
 
@@ -1304,6 +1305,7 @@ impl KmerMinHashBTree {
             abunds.clear();
         }
         self.current_max = 0;
+        self.reset_md5sum();
     }
 
     pub fn is_empty(&self) -> bool {
@@ -1472,6 +1474,9 @@ impl KmerMinHashBTree {
                         abunds.get(hash).unwrap_or(&0) + oabunds.get(hash).unwrap_or(&0);
                 }
                 self.abunds = Some(new_abunds)
+            } else {
+                // if the other sketch has no abundance, the union also has no abundance
+                self.abunds = None
             }
         }
         // Better safe than sorry, but could check in other places to avoid
