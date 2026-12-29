@@ -523,15 +523,14 @@ impl ReadData<Signature> for SigStore {
         if let Some(sig) = self.data.get() {
             Ok(sig)
         } else if let Some(storage) = &self.storage {
-            let sig = self.data.get_or_init(|| {
-                let raw = storage.load(&self.filename).unwrap();
-                Signature::from_reader(&mut &raw[..])
-                    .unwrap()
-                    // TODO: select the right sig?
-                    .swap_remove(0)
-            });
+            let raw = storage.load(&self.filename)?;
+            let sig = Signature::from_reader(&mut &raw[..])?
+                // TODO: select the right sig?
+                .into_iter()
+                .next()
+                .ok_or(ReadDataError::LoadError)?;
 
-            Ok(sig)
+            Ok(self.data.get_or_init(|| sig))
         } else {
             Err(ReadDataError::LoadError.into())
         }
@@ -557,7 +556,10 @@ impl SigStore {
 
 impl From<SigStore> for Signature {
     fn from(other: SigStore) -> Signature {
-        other.data.get().unwrap().to_owned()
+        other
+            .data()
+            .unwrap_or_else(|e| panic!("cannot load signature {}: {e}", other.filename))
+            .to_owned()
     }
 }
 
@@ -565,7 +567,8 @@ impl Deref for SigStore {
     type Target = Signature;
 
     fn deref(&self) -> &Signature {
-        self.data.get().unwrap()
+        self.data()
+            .unwrap_or_else(|e| panic!("cannot load signature {}: {e}", self.filename))
     }
 }
 
@@ -712,5 +715,65 @@ impl Storage for MemStorage {
 
     fn spec(&self) -> String {
         "memory://".into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_data() -> PathBuf {
+        let mut p = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        p.push("../../tests/test-data");
+        p
+    }
+
+    #[test]
+    fn sig_store_loads_lazily_from_fs() {
+        let storage = InnerStorage::new(FSStorage::new(test_data().as_str(), ""));
+        let lazy = SigStore::builder()
+            .filename("47.fa.sig")
+            .name("")
+            .metadata("")
+            .storage(Some(storage))
+            .build();
+        let sig: Signature = lazy.clone().into();
+        assert_eq!(sig.md5sum(), "09a08691ce52952152f0e866a59f6261");
+        assert_eq!(lazy.md5sum(), "09a08691ce52952152f0e866a59f6261");
+
+        let no_storage = SigStore::builder()
+            .filename("47.fa.sig")
+            .name("")
+            .metadata("")
+            .storage(None)
+            .build();
+        assert!(no_storage.data().is_err());
+    }
+
+    #[test]
+    fn sig_store_loads_first_of_several_signatures() {
+        let storage = InnerStorage::new(FSStorage::new(test_data().as_str(), ""));
+        let lazy = SigStore::builder()
+            .filename("47+63-multisig.sig")
+            .name("")
+            .metadata("")
+            .storage(Some(storage))
+            .build();
+        assert_eq!(lazy.md5sum(), "57e2b22f1e10988495136b97fd6f1462");
+    }
+
+    #[test]
+    fn sig_store_refuses_a_file_without_signatures() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("empty.sig"), "[]\n\n\n\n").unwrap();
+        let path = dir.path().to_str().unwrap();
+        let storage = InnerStorage::new(FSStorage::new(path, ""));
+        let lazy = SigStore::builder()
+            .filename("empty.sig")
+            .name("")
+            .metadata("")
+            .storage(Some(storage))
+            .build();
+        assert!(lazy.data().is_err());
     }
 }
