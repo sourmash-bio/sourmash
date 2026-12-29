@@ -164,7 +164,7 @@ impl DiskRevIndex {
         */
 
         let db = Self::open(path.as_ref(), false, storage_spec)?;
-        if let RevIndex::Disk(db) = db {
+        if let RevIndex::Disk(mut db) = db {
             // iterate over all sigs to reconstruct values for each failing hash
 
             // try to parse all values, in case any error is found
@@ -180,35 +180,43 @@ impl DiskRevIndex {
                     .map(|h| (h, Datasets::new(&[]))),
             );
 
-            if failed_hashes.is_empty() {
-                info!("No failed hashes found, finishing");
-                return Ok(());
-            }
-
             info!("{} failed hashes to process", failed_hashes.len());
 
-            // iterate over all sigs to reconstruct values for each failing hash
+            // iterate over all sigs to count their hashes,
+            // and to reconstruct values for each failing hash
             info!("Iterating over all sigs to reconstruct dataset lists");
 
             let processed_sigs = AtomicUsize::new(0);
 
-            db.collection()
+            let counts = db
+                .collection()
                 .par_iter()
-                .try_for_each(|(dataset_id, _)| -> Result<()> {
+                .map(|(dataset_id, _)| -> Result<usize> {
                     let all_hashes = db.load_hashes(dataset_id)?;
-                    all_hashes.for_each(|hash| {
-                        failed_hashes
-                            .entry(hash)
-                            .and_modify(|v| v.union(Datasets::new(&[dataset_id])));
-                    });
+                    let count = all_hashes
+                        .inspect(|hash| {
+                            failed_hashes
+                                .entry(*hash)
+                                .and_modify(|v| v.union(Datasets::new(&[dataset_id])));
+                        })
+                        .count();
 
                     let i = processed_sigs.fetch_add(1, Ordering::SeqCst);
                     if i % 1000 == 0 {
                         info!("Processed {} reference sigs", i);
                     }
 
-                    Ok(())
-                })?;
+                    Ok(count)
+                })
+                .collect::<Result<Vec<_>>>()?;
+
+            Arc::make_mut(&mut db.collection).set_n_hashes(&counts);
+            db.save_collection()?;
+
+            if failed_hashes.is_empty() {
+                info!("No failed hashes found, finishing");
+                return db.flush();
+            }
 
             let cf_hashes = db.db.cf_handle(HASHES).unwrap();
 
@@ -888,6 +896,20 @@ mod tests {
             .collect()
     }
 
+    /// Store the counts at the original scaled, as in indexes from sourmash core 0.24.
+    fn store_original_counts(path: &Path, n: usize) {
+        change_db(path, |db| {
+            let mut manifest = vec![];
+            downsampled(n)
+                .unwrap()
+                .manifest()
+                .to_writer(&mut manifest)
+                .unwrap();
+            let cf = db.cf_handle(METADATA).unwrap();
+            db.put_cf(&cf, MANIFEST, manifest).unwrap();
+        });
+    }
+
     #[test]
     fn create_counts_downsampled_hashes() -> Result<()> {
         let output = TempDir::new()?;
@@ -922,17 +944,7 @@ mod tests {
         let output = TempDir::new()?;
         drop(RevIndex::create(output.path(), downsampled(1)?)?);
 
-        // Store the count at the original scaled, as in indexes from sourmash core 0.24.
-        change_db(output.path(), |db| {
-            let mut manifest = vec![];
-            downsampled(1)
-                .unwrap()
-                .manifest()
-                .to_writer(&mut manifest)
-                .unwrap();
-            let cf = db.cf_handle(METADATA).unwrap();
-            db.put_cf(&cf, MANIFEST, manifest).unwrap();
-        });
+        store_original_counts(output.path(), 1);
 
         let index = RevIndex::open(output.path(), false, None)?.update(downsampled(2)?)?;
         assert_eq!(n_hashes(&index), [5177, 44]);
@@ -940,6 +952,24 @@ mod tests {
 
         let index = RevIndex::open(output.path(), true, None)?;
         assert_eq!(n_hashes(&index), [5177, 44]);
+        Ok(())
+    }
+
+    #[test]
+    fn repair_counts_the_hashes_of_an_index_without_damage() -> Result<()> {
+        let output = TempDir::new()?;
+        drop(RevIndex::create(output.path(), downsampled(2)?)?);
+        store_original_counts(output.path(), 2);
+        assert_eq!(
+            n_hashes(&RevIndex::open(output.path(), true, None)?),
+            [5177, 5238]
+        );
+
+        DiskRevIndex::repair(output.path(), None)?;
+        assert_eq!(
+            n_hashes(&RevIndex::open(output.path(), true, None)?),
+            [41, 44]
+        );
         Ok(())
     }
 
