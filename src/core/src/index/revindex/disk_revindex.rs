@@ -211,7 +211,7 @@ impl DiskRevIndex {
                 .collect::<Result<Vec<_>>>()?;
 
             Arc::make_mut(&mut db.collection).set_n_hashes(&counts);
-            db.save_collection()?;
+            db.save_manifest()?;
 
             if failed_hashes.is_empty() {
                 info!("No failed hashes found, finishing");
@@ -308,6 +308,19 @@ impl DiskRevIndex {
         Collection::new(manifest, storage).try_into()
     }
 
+    fn save_manifest(&self) -> Result<()> {
+        let cf_metadata = self.db.cf_handle(METADATA).unwrap();
+
+        // write manifest
+        let mut wtr = vec![];
+        {
+            self.collection.manifest().to_writer(&mut wtr)?;
+        }
+        self.db.put_cf(&cf_metadata, MANIFEST, &wtr[..])?;
+
+        Ok(())
+    }
+
     fn save_collection(&self) -> Result<()> {
         let cf_metadata = self.db.cf_handle(METADATA).unwrap();
 
@@ -316,12 +329,7 @@ impl DiskRevIndex {
         //       saving procedure used in create/update
         self.db.put_cf(&cf_metadata, VERSION, [DB_VERSION])?;
 
-        // write manifest
-        let mut wtr = vec![];
-        {
-            self.collection.manifest().to_writer(&mut wtr)?;
-        }
-        self.db.put_cf(&cf_metadata, MANIFEST, &wtr[..])?;
+        self.save_manifest()?;
 
         // write storage spec
         let spec = self.collection.storage().spec();
@@ -968,6 +976,26 @@ mod tests {
         DiskRevIndex::repair(output.path(), None)?;
         assert_eq!(
             n_hashes(&RevIndex::open(output.path(), true, None)?),
+            [41, 44]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn repair_keeps_the_spec_of_internal_storage() -> Result<()> {
+        let output = TempDir::new()?;
+        let mut index = RevIndex::create(output.path(), downsampled(2)?)?;
+        index.internalize_storage()?;
+        drop(index);
+
+        DiskRevIndex::repair(output.path(), None)?;
+        change_db(output.path(), |db| {
+            let cf = db.cf_handle(METADATA).unwrap();
+            let spec = db.get_cf(&cf, STORAGE_SPEC).unwrap().unwrap();
+            assert_eq!(String::from_utf8(spec).unwrap(), "rocksdb://");
+        });
+        assert_eq!(
+            n_hashes(&RevIndex::open(output.path(), false, None)?),
             [41, 44]
         );
         Ok(())
