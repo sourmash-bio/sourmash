@@ -249,6 +249,14 @@ impl Manifest {
         self.records.iter()
     }
 
+    /// Set the hash count of each record, in manifest order.
+    #[cfg(all(feature = "branchwater", not(target_arch = "wasm32")))]
+    pub(crate) fn set_n_hashes(&mut self, counts: &[usize]) {
+        for (record, count) in self.records.iter_mut().zip(counts) {
+            record.n_hashes = *count;
+        }
+    }
+
     pub fn intersect_manifest(&self, other: &Manifest) -> Self {
         // extract tuples from other mf:
         let pairs: HashSet<_> = other.iter().collect();
