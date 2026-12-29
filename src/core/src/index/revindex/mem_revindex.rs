@@ -328,8 +328,10 @@ impl RevIndexOps for MemRevIndex {
         Ok(module::RevIndex::Mem(self))
     }
 
-    fn check(&self, _quick: bool) -> DbStats {
-        unimplemented!()
+    fn check(&self, _quick: bool) -> Result<DbStats> {
+        Err(crate::Error::Internal {
+            message: "check is not available for a memory index".into(),
+        })
     }
 
     fn compact(&self) {}
@@ -463,6 +465,18 @@ mod test {
 
         assert_eq!(index.colors.len(), 3);
 
+        Ok(())
+    }
+
+    #[test]
+    fn check_refuses_a_memory_index() -> Result<()> {
+        let selection = Selection::builder().ksize(31).scaled(10000).build();
+        let sigs =
+            ["../../tests/test-data/gather/GCF_000006945.2_ASM694v2_genomic.fna.gz.sig".into()];
+        let module::RevIndex::Mem(index) = MemRevIndex::new(&sigs, &selection, 0, None)? else {
+            unreachable!()
+        };
+        assert!(index.check(true).is_err());
         Ok(())
     }
 

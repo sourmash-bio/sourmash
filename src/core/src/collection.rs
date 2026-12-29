@@ -6,7 +6,7 @@ use camino::Utf8PathBuf as PathBuf;
 use crate::encodings::Idx;
 use crate::manifest::{Manifest, Record};
 use crate::prelude::*;
-use crate::storage::{FSStorage, InnerStorage, MemStorage, SigStore, ZipStorage};
+use crate::storage::{FSStorage, InnerStorage, MemStorage, SigStore, StorageError, ZipStorage};
 use crate::{Error, Result, ScaledType};
 
 #[cfg(feature = "parallel")]
@@ -129,13 +129,24 @@ impl Collection {
         &self.storage
     }
 
+    /// Verify if other is a strict superset of the current collection.
+    /// A strict superset:
+    ///   - is same size or longer than the current one
+    ///   - matches every ID and record from the current one where they intersect
     pub fn check_superset(&self, other: &Collection) -> Result<usize> {
-        self.iter()
-            .zip(other.iter())
-            .all(|((id1, rec1), (id2, rec2))| id1 == id2 && rec1 == rec2)
-            .then(|| self.len())
-            // TODO: right error here
-            .ok_or(Error::MismatchKSizes)
+        (other.len() >= self.len()
+            && self
+                .iter()
+                .zip(other.iter())
+                .all(|((id1, rec1), (id2, rec2))| id1 == id2 && rec1 == rec2))
+        .then(|| self.len())
+        .ok_or_else(|| {
+            StorageError::NotSuperset {
+                index: self.len(),
+                update: other.len(),
+            }
+            .into()
+        })
     }
 
     pub fn from_zipfile<P: AsRef<Path>>(zipfile: P) -> Result<Self> {
@@ -639,5 +650,24 @@ mod test {
         }
 
         Ok(())
+    }
+
+    /// An update collection must hold every record of the index's collection, in order.
+    #[test]
+    fn check_superset_refuses_a_shorter_collection() {
+        let basedir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let paths: Vec<PathBuf> = [
+            "GCF_000006945.2_ASM694v2_genomic.fna.gz.sig",
+            "GCF_000007545.1_ASM754v1_genomic.fna.gz.sig",
+            "GCF_000008105.1_ASM810v1_genomic.fna.gz.sig",
+        ]
+        .iter()
+        .map(|name| basedir.join("../../tests/test-data/gather").join(name))
+        .collect();
+        let long = Collection::from_paths(&paths).unwrap();
+        let short = Collection::from_paths(&paths[..2]).unwrap();
+        let err = long.check_superset(&short).unwrap_err();
+        assert!(err.to_string().contains("every record"), "{err}");
+        assert_eq!(short.check_superset(&long).unwrap(), short.len());
     }
 }

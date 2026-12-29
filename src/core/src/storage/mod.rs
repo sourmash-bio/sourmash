@@ -70,6 +70,22 @@ pub enum StorageError {
 
     #[error("Storage for path {1} requires the '{0}' feature to be enabled")]
     MissingFeature(String, String),
+
+    #[error("index format version {found} is not supported; supported versions: {supported:?}")]
+    UnsupportedIndexVersion { found: u8, supported: &'static [u8] },
+
+    #[error(
+        "index at {0} has no format version: it is not a sourmash index, or its build did not finish"
+    )]
+    MissingIndexVersion(String),
+
+    #[error("index at {0} has no manifest; its build did not finish: run the build again")]
+    MissingIndexManifest(String),
+
+    #[error(
+        "the update collection ({update} records) does not hold every record of the index collection ({index} records), in order"
+    )]
+    NotSuperset { index: usize, update: usize },
 }
 
 /// InnerStorage: a catch-all type that allows using any Storage in
