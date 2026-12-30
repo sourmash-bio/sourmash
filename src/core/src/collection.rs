@@ -125,6 +125,12 @@ impl Collection {
         &self.manifest
     }
 
+    /// Set the hash count of each record, in manifest order.
+    #[cfg(all(feature = "branchwater", not(target_arch = "wasm32")))]
+    pub(crate) fn set_n_hashes(&mut self, counts: &[usize]) {
+        self.manifest.set_n_hashes(counts);
+    }
+
     pub fn storage(&self) -> &InnerStorage {
         &self.storage
     }
@@ -627,7 +633,7 @@ mod test {
         std::fs::copy(zip_collection, zip_copy.as_path())?;
 
         let selection = Selection::builder().ksize(31).scaled(10000).build();
-        let collection = Collection::from_zipfile(zip_copy.as_path())?.select(&selection)?;
+        let mut collection = Collection::from_zipfile(zip_copy.as_path())?.select(&selection)?;
         let output: PathBuf = outdir.path().join("index").try_into().unwrap();
 
         // Step 1: create an index
@@ -644,7 +650,19 @@ mod test {
         // Step 3: Create a new collection from rocksdb
         let new_collection = Collection::from_rocksdb(output.as_path())?;
 
-        // Step 4: assert all content is the same
+        // Step 4: assert all content is the same, with the hashes counted in the index
+        let counts = collection
+            .iter()
+            .map(|(id, _)| {
+                Ok(collection
+                    .sig_for_dataset(id)?
+                    .minhash()
+                    .unwrap()
+                    .mins()
+                    .len())
+            })
+            .collect::<Result<Vec<_>>>()?;
+        collection.set_n_hashes(&counts);
         for (a, b) in collection.iter().zip(new_collection.iter()) {
             assert_eq!(a, b);
         }

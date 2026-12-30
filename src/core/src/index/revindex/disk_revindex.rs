@@ -78,8 +78,6 @@ impl DiskRevIndex {
 
         let db = Arc::new(DB::open_cf_descriptors(&opts, path, cfs).unwrap());
 
-        let processed_sigs = AtomicUsize::new(0);
-
         let collection = Arc::new(collection);
         let processed = Arc::new(RwLock::new(Self::load_processed(
             db.clone(),
@@ -87,39 +85,20 @@ impl DiskRevIndex {
             true,
         )?));
 
-        let index = Self {
+        let mut index = Self {
             location: String::from(path.to_str().expect("cannot extract path")),
             db,
             collection,
-            processed: processed.clone(),
+            processed,
         };
 
-        index.collection.par_iter().for_each(|(dataset_id, _)| {
-            // check if this dataset_id was processed already
-            // call map_hashes_colors only if not already processed
-            if !processed.read().unwrap().contains(&dataset_id) {
-                let i = processed_sigs.fetch_add(1, Ordering::SeqCst);
-                if i % 1000 == 0 {
-                    info!("Processed {} reference sigs", i);
-                }
-
-                index.map_hashes_colors(dataset_id as Idx);
-
-                // if cached in a new field in the RevIndex,
-                // then update the cache too
-
-                processed.write().unwrap().extend([dataset_id]);
-            }
-        });
+        let processed_sigs = index.index_datasets(&[]);
 
         index.save_collection().expect("Error saving collection");
 
         info!("Compact SSTs");
         index.compact();
-        info!(
-            "Done! Processed {} reference sigs",
-            processed_sigs.into_inner()
-        );
+        info!("Done! Processed {} reference sigs", processed_sigs);
 
         Ok(module::RevIndex::Disk(index))
     }
@@ -185,7 +164,7 @@ impl DiskRevIndex {
         */
 
         let db = Self::open(path.as_ref(), false, storage_spec)?;
-        if let RevIndex::Disk(db) = db {
+        if let RevIndex::Disk(mut db) = db {
             // iterate over all sigs to reconstruct values for each failing hash
 
             // try to parse all values, in case any error is found
@@ -201,35 +180,43 @@ impl DiskRevIndex {
                     .map(|h| (h, Datasets::new(&[]))),
             );
 
-            if failed_hashes.is_empty() {
-                info!("No failed hashes found, finishing");
-                return Ok(());
-            }
-
             info!("{} failed hashes to process", failed_hashes.len());
 
-            // iterate over all sigs to reconstruct values for each failing hash
+            // iterate over all sigs to count their hashes,
+            // and to reconstruct values for each failing hash
             info!("Iterating over all sigs to reconstruct dataset lists");
 
             let processed_sigs = AtomicUsize::new(0);
 
-            db.collection()
+            let counts = db
+                .collection()
                 .par_iter()
-                .try_for_each(|(dataset_id, _)| -> Result<()> {
+                .map(|(dataset_id, _)| -> Result<usize> {
                     let all_hashes = db.load_hashes(dataset_id)?;
-                    all_hashes.for_each(|hash| {
-                        failed_hashes
-                            .entry(hash)
-                            .and_modify(|v| v.union(Datasets::new(&[dataset_id])));
-                    });
+                    let count = all_hashes
+                        .inspect(|hash| {
+                            failed_hashes
+                                .entry(*hash)
+                                .and_modify(|v| v.union(Datasets::new(&[dataset_id])));
+                        })
+                        .count();
 
                     let i = processed_sigs.fetch_add(1, Ordering::SeqCst);
                     if i % 1000 == 0 {
                         info!("Processed {} reference sigs", i);
                     }
 
-                    Ok(())
-                })?;
+                    Ok(count)
+                })
+                .collect::<Result<Vec<_>>>()?;
+
+            Arc::make_mut(&mut db.collection).set_n_hashes(&counts);
+            db.save_manifest()?;
+
+            if failed_hashes.is_empty() {
+                info!("No failed hashes found, finishing");
+                return db.flush();
+            }
 
             let cf_hashes = db.db.cf_handle(HASHES).unwrap();
 
@@ -321,6 +308,19 @@ impl DiskRevIndex {
         Collection::new(manifest, storage).try_into()
     }
 
+    fn save_manifest(&self) -> Result<()> {
+        let cf_metadata = self.db.cf_handle(METADATA).unwrap();
+
+        // write manifest
+        let mut wtr = vec![];
+        {
+            self.collection.manifest().to_writer(&mut wtr)?;
+        }
+        self.db.put_cf(&cf_metadata, MANIFEST, &wtr[..])?;
+
+        Ok(())
+    }
+
     fn save_collection(&self) -> Result<()> {
         let cf_metadata = self.db.cf_handle(METADATA).unwrap();
 
@@ -329,12 +329,7 @@ impl DiskRevIndex {
         //       saving procedure used in create/update
         self.db.put_cf(&cf_metadata, VERSION, [DB_VERSION])?;
 
-        // write manifest
-        let mut wtr = vec![];
-        {
-            self.collection.manifest().to_writer(&mut wtr)?;
-        }
-        self.db.put_cf(&cf_metadata, MANIFEST, &wtr[..])?;
+        self.save_manifest()?;
 
         // write storage spec
         let spec = self.collection.storage().spec();
@@ -360,13 +355,52 @@ impl DiskRevIndex {
         Ok(hashes.into_iter())
     }
 
-    fn map_hashes_colors(&self, dataset_id: Idx) {
+    /// Index the datasets that are not processed yet, and set `n_hashes` of each record.
+    /// Processed datasets use `stored_counts`, or load the sketch if it has no count for them.
+    fn index_datasets(&mut self, stored_counts: &[usize]) -> usize {
+        let processed_sigs = AtomicUsize::new(0);
+
+        let counts: Vec<_> = self
+            .collection
+            .par_iter()
+            .map(|(dataset_id, _)| {
+                // check if this dataset_id was processed already
+                // call map_hashes_colors only if not already processed
+                if self.processed.read().unwrap().contains(&dataset_id) {
+                    return match stored_counts.get(dataset_id as usize) {
+                        Some(count) => *count,
+                        None => self.load_hashes(dataset_id).unwrap().count(),
+                    };
+                }
+
+                let i = processed_sigs.fetch_add(1, Ordering::SeqCst);
+                if i % 1000 == 0 {
+                    info!("Processed {} reference sigs", i);
+                }
+
+                let count = self.map_hashes_colors(dataset_id as Idx);
+
+                // if cached in a new field in the RevIndex,
+                // then update the cache too
+
+                self.processed.write().unwrap().extend([dataset_id]);
+                count
+            })
+            .collect();
+
+        Arc::make_mut(&mut self.collection).set_n_hashes(&counts);
+        processed_sigs.into_inner()
+    }
+
+    /// Add the hashes of a dataset to the index, and return how many it has.
+    fn map_hashes_colors(&self, dataset_id: Idx) -> usize {
         let colors = Datasets::new(&[dataset_id]).as_bytes().unwrap();
 
         let cf_hashes = self.db.cf_handle(HASHES).unwrap();
 
         let hashes = self.load_hashes(dataset_id).unwrap();
 
+        let mut count = 0;
         let mut hash_bytes = [0u8; 8];
         for hash in hashes {
             (&mut hash_bytes[..])
@@ -375,6 +409,7 @@ impl DiskRevIndex {
             self.db
                 .merge_cf(&cf_hashes, &hash_bytes[..], colors.as_slice())
                 .expect("error merging");
+            count += 1;
         }
 
         // finished processing this dataset,
@@ -384,6 +419,8 @@ impl DiskRevIndex {
         self.db
             .merge_cf(&cf_metadata, PROCESSED, colors.as_slice())
             .expect("error merging");
+
+        count
     }
 }
 
@@ -594,7 +631,11 @@ impl RevIndexOps for DiskRevIndex {
         Ok(matches)
     }
 
-    fn update(mut self, collection: CollectionSet) -> Result<module::RevIndex> {
+    fn update(mut self, mut collection: CollectionSet) -> Result<module::RevIndex> {
+        // A selection keeps the original counts, so give it the stored ones before the check.
+        let stored_counts: Vec<_> = self.collection.iter().map(|(_, r)| *r.n_hashes()).collect();
+        collection.set_n_hashes(&stored_counts);
+
         // TODO: verify new collection manifest is a superset of current one,
         //       and the initial chunk is the same
         self.collection.check_superset(&collection)?;
@@ -606,42 +647,20 @@ impl RevIndexOps for DiskRevIndex {
             self.collection.len()
         );
 
-        let processed = self.processed.clone();
         info!(
             "sigs left to process: {}",
-            self.collection.len() - processed.read().unwrap().len()
+            self.collection.len() - self.processed.read().unwrap().len()
         );
 
         // process the remainder
-        let processed_sigs = AtomicUsize::new(0);
-
-        self.collection.par_iter().for_each(|(dataset_id, _)| {
-            // check if this dataset_id was processed already
-            // call map_hashes_colors only if not already processed
-            if !processed.read().unwrap().contains(&dataset_id) {
-                let i = processed_sigs.fetch_add(1, Ordering::SeqCst);
-                if i % 1000 == 0 {
-                    info!("Processed {} reference sigs", i);
-                }
-
-                self.map_hashes_colors(dataset_id as Idx);
-
-                // if cached in a new field in the RevIndex,
-                // then update the cache too
-
-                processed.write().unwrap().extend([dataset_id]);
-            }
-        });
+        let processed_sigs = self.index_datasets(&stored_counts);
 
         self.save_collection().expect("Error saving collection");
 
         info!("Compact SSTs");
         self.compact();
 
-        info!(
-            "Processed additional {} reference sigs",
-            processed_sigs.into_inner()
-        );
+        info!("Processed additional {} reference sigs", processed_sigs);
 
         Ok(module::RevIndex::Disk(self))
     }
@@ -865,6 +884,121 @@ mod tests {
     fn change_db(path: &Path, change: impl FnOnce(&DB)) {
         let db = DB::open_cf_descriptors(&db_options(), path, cf_descriptors()).unwrap();
         change(&db);
+    }
+
+    /// The first `n` of two genomes, selected at a coarser scaled than the sketches have.
+    fn downsampled(n: usize) -> Result<CollectionSet> {
+        let basedir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/test-data");
+        let paths = ["47.fa.sig", "63.fa.sig"].map(|name| basedir.join(name));
+        let selection = Selection::builder().ksize(31).scaled(100_000).build();
+        Collection::from_paths(&paths[..n])?
+            .select(&selection)?
+            .try_into()
+    }
+
+    fn n_hashes(index: &RevIndex) -> Vec<usize> {
+        index
+            .collection()
+            .iter()
+            .map(|(_, r)| *r.n_hashes())
+            .collect()
+    }
+
+    /// Store the counts at the original scaled, as in indexes from sourmash core 0.24.
+    fn store_original_counts(path: &Path, n: usize) {
+        change_db(path, |db| {
+            let mut manifest = vec![];
+            downsampled(n)
+                .unwrap()
+                .manifest()
+                .to_writer(&mut manifest)
+                .unwrap();
+            let cf = db.cf_handle(METADATA).unwrap();
+            db.put_cf(&cf, MANIFEST, manifest).unwrap();
+        });
+    }
+
+    #[test]
+    fn create_counts_downsampled_hashes() -> Result<()> {
+        let output = TempDir::new()?;
+        let index = RevIndex::create(output.path(), downsampled(2)?)?;
+        assert_eq!(n_hashes(&index), [41, 44]);
+        drop(index);
+
+        let index = RevIndex::open(output.path(), true, None)?;
+        assert_eq!(n_hashes(&index), [41, 44]);
+        Ok(())
+    }
+
+    #[test]
+    fn resumed_create_counts_processed_datasets() -> Result<()> {
+        let output = TempDir::new()?;
+        drop(RevIndex::create(output.path(), downsampled(1)?)?);
+        let index = RevIndex::create(output.path(), downsampled(2)?)?;
+        assert_eq!(n_hashes(&index), [41, 44]);
+        Ok(())
+    }
+
+    #[test]
+    fn update_accepts_an_index_with_counted_hashes() -> Result<()> {
+        let output = TempDir::new()?;
+        let index = RevIndex::create(output.path(), downsampled(1)?)?.update(downsampled(2)?)?;
+        assert_eq!(n_hashes(&index), [41, 44]);
+        Ok(())
+    }
+
+    #[test]
+    fn update_keeps_stored_counts_and_counts_added_datasets() -> Result<()> {
+        let output = TempDir::new()?;
+        drop(RevIndex::create(output.path(), downsampled(1)?)?);
+
+        store_original_counts(output.path(), 1);
+
+        let index = RevIndex::open(output.path(), false, None)?.update(downsampled(2)?)?;
+        assert_eq!(n_hashes(&index), [5177, 44]);
+        drop(index);
+
+        let index = RevIndex::open(output.path(), true, None)?;
+        assert_eq!(n_hashes(&index), [5177, 44]);
+        Ok(())
+    }
+
+    #[test]
+    fn repair_counts_the_hashes_of_an_index_without_damage() -> Result<()> {
+        let output = TempDir::new()?;
+        drop(RevIndex::create(output.path(), downsampled(2)?)?);
+        store_original_counts(output.path(), 2);
+        assert_eq!(
+            n_hashes(&RevIndex::open(output.path(), true, None)?),
+            [5177, 5238]
+        );
+
+        DiskRevIndex::repair(output.path(), None)?;
+        assert_eq!(
+            n_hashes(&RevIndex::open(output.path(), true, None)?),
+            [41, 44]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn repair_keeps_the_spec_of_internal_storage() -> Result<()> {
+        let output = TempDir::new()?;
+        let mut index = RevIndex::create(output.path(), downsampled(2)?)?;
+        index.internalize_storage()?;
+        drop(index);
+
+        DiskRevIndex::repair(output.path(), None)?;
+        change_db(output.path(), |db| {
+            let cf = db.cf_handle(METADATA).unwrap();
+            let spec = db.get_cf(&cf, STORAGE_SPEC).unwrap().unwrap();
+            assert_eq!(String::from_utf8(spec).unwrap(), "rocksdb://");
+        });
+        assert_eq!(
+            n_hashes(&RevIndex::open(output.path(), false, None)?),
+            [41, 44]
+        );
+        Ok(())
     }
 
     #[test]
