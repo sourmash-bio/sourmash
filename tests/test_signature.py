@@ -399,6 +399,22 @@ def test_load_signatures_from_json_no_file_do_not_raise(tmpdir):
     assert not siglist
 
 
+def test_load_signatures_from_json_path_contains_sourmash_signature(runtmp):
+    # a path is not JSON just because it contains 'sourmash_signature'
+    dirname = runtmp.output("sourmash_signatures")
+    os.mkdir(dirname)
+    path = os.path.join(dirname, "genome.sig")
+
+    mh = MinHash(0, 31, scaled=1)
+    mh.add_many((1, 2, 3))
+    sig = SourmashSignature(mh)
+    with open(path, "wb") as fp:
+        save_signatures_to_json([sig], fp)
+
+    siglist = list(load_signatures_from_json(path, do_raise=True))
+    assert siglist == [sig]
+
+
 def test_max_containment():
     mh1 = MinHash(0, 21, scaled=1, track_abundance=False)
     mh2 = MinHash(0, 21, scaled=1, track_abundance=False)
