@@ -6,7 +6,7 @@ use camino::Utf8PathBuf as PathBuf;
 use crate::encodings::Idx;
 use crate::manifest::{Manifest, Record};
 use crate::prelude::*;
-use crate::storage::{FSStorage, InnerStorage, MemStorage, SigStore, ZipStorage};
+use crate::storage::{FSStorage, InnerStorage, MemStorage, SigStore, StorageError, ZipStorage};
 use crate::{Error, Result, ScaledType};
 
 #[cfg(feature = "parallel")]
@@ -125,17 +125,34 @@ impl Collection {
         &self.manifest
     }
 
+    /// Set the hash count of each record, in manifest order.
+    #[cfg(all(feature = "branchwater", not(target_arch = "wasm32")))]
+    pub(crate) fn set_n_hashes(&mut self, counts: &[usize]) {
+        self.manifest.set_n_hashes(counts);
+    }
+
     pub fn storage(&self) -> &InnerStorage {
         &self.storage
     }
 
+    /// Verify if other is a strict superset of the current collection.
+    /// A strict superset:
+    ///   - is same size or longer than the current one
+    ///   - matches every ID and record from the current one where they intersect
     pub fn check_superset(&self, other: &Collection) -> Result<usize> {
-        self.iter()
-            .zip(other.iter())
-            .all(|((id1, rec1), (id2, rec2))| id1 == id2 && rec1 == rec2)
-            .then(|| self.len())
-            // TODO: right error here
-            .ok_or(Error::MismatchKSizes)
+        (other.len() >= self.len()
+            && self
+                .iter()
+                .zip(other.iter())
+                .all(|((id1, rec1), (id2, rec2))| id1 == id2 && rec1 == rec2))
+        .then(|| self.len())
+        .ok_or_else(|| {
+            StorageError::NotSuperset {
+                index: self.len(),
+                update: other.len(),
+            }
+            .into()
+        })
     }
 
     pub fn from_zipfile<P: AsRef<Path>>(zipfile: P) -> Result<Self> {
@@ -203,22 +220,18 @@ impl Collection {
     }
 
     pub fn record_for_dataset(&self, dataset_id: Idx) -> Result<&Record> {
-        Ok(&self.manifest[dataset_id as usize])
+        self.manifest
+            .get(dataset_id as usize)
+            .ok_or_else(|| Error::Internal {
+                message: format!(
+                    "dataset {dataset_id} not in manifest ({} datasets)",
+                    self.manifest.len()
+                ),
+            })
     }
 
     pub fn sig_for_dataset(&self, dataset_id: Idx) -> Result<SigStore> {
-        let match_path = if self.manifest.is_empty() {
-            ""
-        } else {
-            self.manifest[dataset_id as usize]
-                .internal_location()
-                .as_str()
-        };
-
-        let selection = Selection::from_record(&self.manifest[dataset_id as usize])?;
-        let sig = self.storage.load_sig(match_path)?.select(&selection)?;
-        assert_eq!(sig.signatures.len(), 1);
-        Ok(sig)
+        self.sig_from_record(self.record_for_dataset(dataset_id)?)
     }
 
     pub fn sig_from_record(&self, record: &Record) -> Result<SigStore> {
@@ -267,6 +280,20 @@ mod test {
     use crate::prelude::Select;
     use crate::selection::Selection;
     use crate::signature::Signature;
+
+    #[test]
+    fn dataset_not_in_manifest() {
+        let mut filename = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        filename.push("../../tests/test-data/47+63-multisig.sig");
+        let file = File::open(filename).unwrap();
+        let sigs = Signature::from_reader(BufReader::new(file)).expect("Loading error");
+        let cl = Collection::from_sigs(sigs).unwrap();
+        let n = cl.len() as u32;
+
+        assert!(cl.record_for_dataset(n - 1).is_ok());
+        assert!(cl.record_for_dataset(n).is_err());
+        assert!(cl.sig_for_dataset(n).is_err());
+    }
 
     #[test]
     fn sigstore_selection_with_downsample() {
@@ -606,7 +633,7 @@ mod test {
         std::fs::copy(zip_collection, zip_copy.as_path())?;
 
         let selection = Selection::builder().ksize(31).scaled(10000).build();
-        let collection = Collection::from_zipfile(zip_copy.as_path())?.select(&selection)?;
+        let mut collection = Collection::from_zipfile(zip_copy.as_path())?.select(&selection)?;
         let output: PathBuf = outdir.path().join("index").try_into().unwrap();
 
         // Step 1: create an index
@@ -623,11 +650,42 @@ mod test {
         // Step 3: Create a new collection from rocksdb
         let new_collection = Collection::from_rocksdb(output.as_path())?;
 
-        // Step 4: assert all content is the same
+        // Step 4: assert all content is the same, with the hashes counted in the index
+        let counts = collection
+            .iter()
+            .map(|(id, _)| {
+                Ok(collection
+                    .sig_for_dataset(id)?
+                    .minhash()
+                    .unwrap()
+                    .mins()
+                    .len())
+            })
+            .collect::<Result<Vec<_>>>()?;
+        collection.set_n_hashes(&counts);
         for (a, b) in collection.iter().zip(new_collection.iter()) {
             assert_eq!(a, b);
         }
 
         Ok(())
+    }
+
+    /// An update collection must hold every record of the index's collection, in order.
+    #[test]
+    fn check_superset_refuses_a_shorter_collection() {
+        let basedir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let paths: Vec<PathBuf> = [
+            "GCF_000006945.2_ASM694v2_genomic.fna.gz.sig",
+            "GCF_000007545.1_ASM754v1_genomic.fna.gz.sig",
+            "GCF_000008105.1_ASM810v1_genomic.fna.gz.sig",
+        ]
+        .iter()
+        .map(|name| basedir.join("../../tests/test-data/gather").join(name))
+        .collect();
+        let long = Collection::from_paths(&paths).unwrap();
+        let short = Collection::from_paths(&paths[..2]).unwrap();
+        let err = long.check_superset(&short).unwrap_err();
+        assert!(err.to_string().contains("every record"), "{err}");
+        assert_eq!(short.check_superset(&long).unwrap(), short.len());
     }
 }

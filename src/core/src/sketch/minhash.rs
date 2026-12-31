@@ -82,7 +82,7 @@ impl Clone for KmerMinHash {
             max_hash: self.max_hash,
             mins: self.mins.clone(),
             abunds: self.abunds.clone(),
-            md5sum: Mutex::new(Some(self.md5sum())),
+            md5sum: Mutex::new(self.md5sum.lock().unwrap().clone()),
         }
     }
 }
@@ -249,6 +249,7 @@ impl KmerMinHash {
         if let Some(ref mut abunds) = self.abunds {
             abunds.clear();
         }
+        self.reset_md5sum();
     }
 
     pub fn is_empty(&self) -> bool {
@@ -346,9 +347,9 @@ impl KmerMinHash {
         // empty mins? add it.
         if self.mins.is_empty() {
             self.mins.push(hash);
+            self.reset_md5sum();
             if let Some(ref mut abunds) = self.abunds {
                 abunds.push(abundance);
-                self.reset_md5sum();
             }
             return;
         }
@@ -426,9 +427,49 @@ impl KmerMinHash {
     }
 
     pub fn remove_from(&mut self, other: &KmerMinHash) -> Result<(), Error> {
-        for min in &other.mins {
-            self.remove_hash(*min);
+        /// Keep individual removals for tiny inputs to avoid scanning the target.
+        const SMALL_REMOVAL_LIMIT: usize = 8;
+        if other.mins.len() <= SMALL_REMOVAL_LIMIT {
+            for min in &other.mins {
+                self.remove_hash(*min);
+            }
+            return Ok(());
         }
+
+        debug_assert!(other.mins.is_sorted(), "hashes to remove are not sorted");
+
+        // Find the first deletion without scanning self when nothing overlaps.
+        let Some((first_remove, first_read)) = other
+            .mins
+            .iter()
+            .enumerate()
+            .find_map(|(i, hash)| self.mins.binary_search(hash).ok().map(|read| (i, read)))
+        else {
+            return Ok(());
+        };
+
+        // Both hash vectors are sorted. Compact survivors in place instead of
+        // shifting the remaining hashes and abundances after each removal.
+        let mut remove = other.mins[first_remove..].iter().peekable();
+        let mut kept = first_read;
+        for read in first_read..self.mins.len() {
+            let hash = self.mins[read];
+            while remove.peek().is_some_and(|&&value| value < hash) {
+                remove.next();
+            }
+            if remove.peek().is_none_or(|&&value| value != hash) {
+                self.mins[kept] = hash;
+                if let Some(abunds) = self.abunds.as_mut() {
+                    abunds[kept] = abunds[read];
+                }
+                kept += 1;
+            }
+        }
+        self.mins.truncate(kept);
+        if let Some(abunds) = self.abunds.as_mut() {
+            abunds.truncate(kept);
+        }
+        self.reset_md5sum();
         Ok(())
     }
 
@@ -684,7 +725,7 @@ impl KmerMinHash {
         if norm_a == 0. || norm_b == 0. {
             return Ok(0.0);
         }
-        let prod = f64::min(prod as f64 / (norm_a * norm_b), 1.);
+        let prod = f64::clamp(prod as f64 / (norm_a * norm_b), -1.0, 1.0);
         let distance = 2. * prod.acos() / PI;
         Ok(1. - distance)
     }
@@ -1264,6 +1305,7 @@ impl KmerMinHashBTree {
             abunds.clear();
         }
         self.current_max = 0;
+        self.reset_md5sum();
     }
 
     pub fn is_empty(&self) -> bool {
@@ -1432,6 +1474,9 @@ impl KmerMinHashBTree {
                         abunds.get(hash).unwrap_or(&0) + oabunds.get(hash).unwrap_or(&0);
                 }
                 self.abunds = Some(new_abunds)
+            } else {
+                // if the other sketch has no abundance, the union also has no abundance
+                self.abunds = None
             }
         }
         // Better safe than sorry, but could check in other places to avoid
@@ -2018,5 +2063,17 @@ mod tests {
         // Extract and check the error message
         let error_message = format!("{}", result.unwrap_err());
         assert!(error_message.contains("Invalid hash function"));
+    }
+
+    #[test]
+    fn test_md5_cache_invalidation_on_first_hash() {
+        let mut mh = KmerMinHash::new(1000, 21, HashFunctions::Murmur64Dna, 42, false, 0);
+        let empty_md5 = mh.md5sum();
+        mh.add_hash(12345);
+        let updated_md5 = mh.md5sum();
+        assert_ne!(
+            empty_md5, updated_md5,
+            "MD5 cache must be properly invalidated when adding first hash to un-abundant sketch"
+        );
     }
 }
