@@ -14,6 +14,22 @@ import sourmash_tst_utils as utils
 from sourmash_tst_utils import SourmashCommandFailed
 
 
+def test_sig_collect_help_manifest_format(runtmp):
+    result = runtmp.sourmash("sig", "collect", "--help")
+    format_help = result.out.partition("--manifest-format")[2].partition("--")[0]
+    assert "defaults to 'sql'" in " ".join(format_help.split())
+
+
+def test_sig_collect_default_manifest_format(runtmp):
+    protzip = utils.get_test_data("prot/protein.zip")
+    runtmp.sourmash("sig", "collect", protzip, "-o", "mf.csv")
+
+    # Even with a .csv extension, the default is SQLite.
+    manifest = BaseCollectionManifest.load_from_sql(runtmp.output("mf.csv"))
+    assert manifest is not None
+    assert len(manifest) == 2
+
+
 def test_sig_collect_0_nothing(runtmp, manifest_db_format, abspath_relpath_v4):
     # run with just output
     ext = "sqlmf" if manifest_db_format == "sql" else "csv"
