@@ -3,6 +3,7 @@ Manifests for collections of signatures.
 """
 
 import csv
+import polars as pl
 import ast
 import gzip
 import os.path
@@ -10,6 +11,32 @@ from abc import abstractmethod
 import itertools
 
 from sourmash import picklist, index
+
+# used for overrides
+POLARS_MANIFEST_SCHEMA = {
+    "internal_location": pl.String(),
+    "md5": pl.String(),
+    "md5short": pl.String(),
+    "ksize": pl.Int32(),
+    "moltype": pl.String(),
+    "num": pl.Int64(),
+    "scaled": pl.Int64(),
+    "n_hashes": pl.Int64(),
+    # override to string & convert to bool with a join instead; see comment below.
+    "with_abundance": pl.String(),
+    "name": pl.String(),
+    "filename": pl.String(),
+}
+
+
+BOOLEAN_CONVERT_DF = pl.DataFrame(
+    [
+        {"q": "True", "v": True},
+        {"q": "False", "v": False},
+        {"q": "1", "v": True},
+        {"q": "0", "v": False},
+    ]
+)
 
 
 class BaseCollectionManifest:
@@ -75,27 +102,25 @@ class BaseCollectionManifest:
         if float(version) != 1.0:
             raise ValueError(f"unknown manifest version number {version}")
 
-        r = csv.DictReader(fp)
-        if not r.fieldnames:
-            raise ValueError("missing column headers in manifest")
+        df = (
+            pl.scan_csv(fp, schema_overrides=POLARS_MANIFEST_SCHEMA).fill_null("")
+        ).collect()
+
+        # this join foofery deals with situations where
+        # manifests contain both True/False and numbers in the 'with_abundance'
+        # column; polars is unable to handle the cast in such a situation.
+        df = (
+            df.join(BOOLEAN_CONVERT_DF, left_on="with_abundance", right_on="q")
+            .with_columns(with_abundance=pl.col("v"))
+            .drop("v")
+        )
 
         for k in cls.required_keys:
-            if k not in r.fieldnames:
+            if k not in df.columns:
                 raise ValueError(f"missing column '{k}' in manifest.")
 
-        row = None
 
-        # do row type conversion
-        introws = ("num", "scaled", "ksize", "n_hashes")
-        boolrows = ("with_abundance",)
-
-        for row in r:
-            for k in introws:
-                row[k] = int(row[k])
-            for k in boolrows:
-                row[k] = bool(ast.literal_eval(str(row[k])))
-            row["signature"] = None
-            manifest_list.append(row)
+        manifest_list = df.iter_rows(named=True)
 
         return CollectionManifest(manifest_list)
 
