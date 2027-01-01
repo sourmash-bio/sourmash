@@ -29,12 +29,14 @@ POLARS_MANIFEST_SCHEMA = {
 }
 
 
-BOOLEAN_CONVERT_DF = pl.DataFrame([
-    dict(q="True", v=True),
-    dict(q="False", v=False),
-    dict(q="1", v=True),
-    dict(q="0", v=False)
-])
+BOOLEAN_CONVERT_DF = pl.DataFrame(
+    [
+        {"q": "True", "v": True},
+        {"q": "False", "v": False},
+        {"q": "1", "v": True},
+        {"q": "0", "v": False},
+    ]
+)
 
 
 class BaseCollectionManifest:
@@ -100,26 +102,23 @@ class BaseCollectionManifest:
         if float(version) != 1.0:
             raise ValueError(f"unknown manifest version number {version}")
 
-        df = (pl.scan_csv(fp, schema_overrides=POLARS_MANIFEST_SCHEMA)
-              .fill_null("")
+        df = (
+            pl.scan_csv(fp, schema_overrides=POLARS_MANIFEST_SCHEMA).fill_null("")
         ).collect()
 
         # this join foofery deals with situations where
         # manifests contain both True/False and numbers in the 'with_abundance'
         # column; polars is unable to handle the cast in such a situation.
-        df = (df
-              .join(BOOLEAN_CONVERT_DF, left_on='with_abundance', right_on='q')
-              .with_columns(
-                  with_abundance=pl.col('v')
-              )
-              .drop('v')
+        df = (
+            df.join(BOOLEAN_CONVERT_DF, left_on="with_abundance", right_on="q")
+            .with_columns(with_abundance=pl.col("v"))
+            .drop("v")
         )
 
         for k in cls.required_keys:
             if k not in df.columns:
                 raise ValueError(f"missing column '{k}' in manifest.")
 
-        row = None
 
         manifest_list = df.iter_rows(named=True)
 
