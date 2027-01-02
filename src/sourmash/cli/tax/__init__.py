@@ -6,6 +6,7 @@ The top level CLI is defined in ../__init__.py. This module defines the CLI for
 
 from . import metagenome
 from . import genome
+from . import genome as classify
 from . import annotate
 from . import prepare
 from . import grep
