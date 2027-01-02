@@ -103,6 +103,28 @@ pub trait RevIndexOps {
             .collect()
     }
 
+    fn matches_from_counter_with_matchsize(
+        &self,
+        counter: SigCounter,
+        threshold: usize,
+    ) -> Result<Vec<(String, usize, usize)>> {
+        counter
+            .most_common()
+            .into_iter()
+            .filter(|(_, size)| *size >= threshold)
+            .map(|(dataset_id, size)| {
+                let row = self.collection().record_for_dataset(dataset_id)?;
+
+                let name = [row.name(), row.filename(), row.md5()]
+                    .into_iter()
+                    .find(|v| !v.is_empty())
+                    .unwrap(); // guaranteed to succeed because `md5` always exists
+
+                Ok((name.into(), size, *(row.n_hashes())))
+            })
+            .collect()
+    }
+
     fn records_from_counter(&self, counter: SigCounter, threshold: usize) -> Result<Vec<&Record>> {
         counter
             .most_common()
@@ -634,6 +656,11 @@ mod test {
         let matches = index.matches_from_counter(counter, 0)?;
 
         assert_eq!(matches, [("../genome-s10.fa.gz".into(), 48)]);
+
+        let counter = index.counter_for_query(&query, None)?;
+        let matches = index.matches_from_counter_with_matchsize(counter, 0)?;
+
+        assert_eq!(matches, [("../genome-s10.fa.gz".into(), 48, 48)]);
 
         Ok(())
     }
