@@ -85,11 +85,11 @@ class RevIndex(RustObject, Index):
         return scaled
 
     def save(self, path):
-        raise NotImplementedException
+        raise NotImplementedError
 
     @classmethod
     def load(cls, location):
-        raise NotImplementedException
+        raise NotImplementedError
 
     def search(
         self,
