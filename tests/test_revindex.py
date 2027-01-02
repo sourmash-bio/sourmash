@@ -895,3 +895,13 @@ def test_disk_revindex_index_search_picklist(runtmp):
     # search for sig63 with lower threshold; should be no result.
     sr = db.search(ss63, threshold=0.1)
     assert len(sr) == 0
+
+
+@pytest.mark.parametrize("cls", [MemRevIndex, DiskRevIndex])
+def test_revindex_save_load_not_implemented(cls):
+    # save and load are not supported, and should say so
+    with pytest.raises(NotImplementedError):
+        cls.save(None, "some/path")
+
+    with pytest.raises(NotImplementedError):
+        cls.load("some/path")
