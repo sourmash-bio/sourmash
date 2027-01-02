@@ -1,6 +1,6 @@
 [build-system]
 requires = [
-    "maturin>=1,<1.16.0",
+    "maturin>=1,<1.18.0",
     "cffi",
 ]
 build-backend = 'maturin'
@@ -9,7 +9,7 @@ build-backend = 'maturin'
 name = "sourmash"
 description = "tools for comparing biological sequences with k-mer sketches"
 readme = "README.md"
-version = "4.9.5-dev"
+version = "4.10.1-dev"
 license = "BSD-3-Clause"
 
 authors = [
@@ -27,6 +27,7 @@ authors = [
   { name="Daniel Dsouza" },
   { name="Jade Gardner" },
   { name="Laurent Gautier" },
+  { name="Kaiyuan Han" },
   { name="Tim Head" },
   { name="Mahmudur Rahman Hera" },
   { name="Hannah Eve Houts" },
@@ -39,6 +40,7 @@ authors = [
   { name="Chase Mateusiak" },
   { name="Bradley Nelson" },
   { name="Ivan Ogasawara" },
+  { name="Chi Nam Ignatius Pang" },
   { name="Aiden Pike" },
   { name="Taylor Reiter" },
   { name="Camille Scott" },
@@ -48,6 +50,7 @@ authors = [
   { name="Daniel Standage" },
   { name="S. Joshua Swamidass" },
   { name="Connor Tiffany" },
+  { name="Nicolas Toro-Llanco" },
   { name="Pranathi Vemuri" },
   { name="Erik Young" },
   { name="Nick H" },
@@ -82,8 +85,8 @@ dependencies = [
   "matplotlib",
   "scipy",
   "deprecation>=2.0.6",
-  "cachetools>=4,<8",
-  "bitstring>=3.1.9,<5",
+  "cachetools>=4,<9",
+  "bitstring>=3.1.9,<6",
 ]
 
 requires-python = ">=3.11"
@@ -104,6 +107,7 @@ authors = [
   { name="Daniel Dsouza", orcid="0000-0001-7843-8596" },
   { name="Jade Gardner", orcid="0009-0005-0787-5752" },
   { name="Laurent Gautier", orcid="0000-0002-5670-4512" },
+  { name="Kaiyuan Han", orcid="0000-0002-2565-5746" },
   { name="Tim Head", orcid="0000-0003-0931-3698" },
   { name="Mahmudur Rahman Hera", orcid="0000-0002-5992-9012" },
   { name="Hannah Eve Houts", orcid="0000-0002-7954-4793" },
@@ -116,6 +120,7 @@ authors = [
   { name="Chase Mateusiak", orcid="0000-0002-2890-4242" },
   { name="Bradley Nelson", orcid="0009-0001-1553-932X" },
   { name="Ivan Ogasawara", orcid="0000-0001-5049-4289" },
+  { name="Chi Nam Ignatius Pang", orcid="0000-0001-9703-5741" },
   { name="Aiden Pike", orcid="0009-0002-1398-0207"},
   { name="Taylor Reiter", orcid="0000-0002-7388-421X" },
   { name="Camille Scott", orcid="0000-0001-8822-8779" },
@@ -125,6 +130,7 @@ authors = [
   { name="Daniel Standage", orcid="0000-0003-0342-8531" },
   { name="S. Joshua Swamidass", orcid="0000-0003-2191-0778" },
   { name="Connor Tiffany", orcid="0000-0001-8188-7720" },
+  { name="Nicolas Toro-Llanco", orcid="0009-0000-5640-4563" },
   { name="Pranathi Vemuri", orcid="0000-0002-5748-9594"},
   { name="Erik Young", orcid="0000-0002-9195-9801" },
   { name="Nick H", orcid="0000-0002-1685-302X" },
@@ -147,7 +153,7 @@ license = { text = "BSD 3-Clause License" }
 
 [project.optional-dependencies]
 test = [
-  "pytest>=6.2.4,<9.2.0",
+  "pytest>=6.2.4,<9.3.0",
   "pytest-cov>=4,<8.0",
   "pytest-xdist>=3.1",
   "pyyaml>=6,<7",
@@ -169,7 +175,7 @@ doc = [
   "alabaster",
   "sphinxcontrib-napoleon",
   "nbsphinx",
-  "sphinx-design==0.7.0",
+  "sphinx-design==0.8.0",
   "ipython",
   "sphinx-copybutton",
 ]
@@ -186,11 +192,11 @@ python-source = "src"
 manifest-path = "src/core/Cargo.toml"
 bindings = "cffi"
 include = [
-  { path = "include/sourmash.h", format = ["sdist","wheel"] },
+  { path = "include/sourmash.h", format = ["sdist"] },
   { path = "requirements.txt", format = ["sdist"] },
   { path = "Cargo.*", format = ["sdist"] },
   { path = "tests/**/*", format = ["sdist"] },
-  { path = "CITATION.cff", format = ["sdist", "wheel"] },
+  { path = "CITATION.cff", format = ["sdist"] },
   { path = "LICENSE", format = ["sdist"] },
 ]
 exclude = [
@@ -325,7 +331,7 @@ maturin = "~=1.12.0"
 rust = "~=1.94.0"
 
 pandoc = "3.1.3.*"
-python = "3.11.*"
+python = "3.12.*"
 tox = ">=4.11.0,<5"
 
 # prefer conda deps over PyPI
@@ -347,7 +353,7 @@ wasm-pack = "~=0.14.0"
 rocksdb = "~=10.4.0"
 
 [tool.pixi.feature.dev.tasks.install-tools]
-cmd = "cargo binstall -y cargo-feature-combinations && cargo binstall -y cbindgen --version 0.29.2"
+cmd = "cargo binstall -y cargo-feature-combinations --locked && cargo binstall -y cbindgen --version 0.29.2"
 
 [tool.pixi.feature.dev.tasks.semver-check]
 cmd = "cargo semver-checks check-release --default-features --features branchwater"
@@ -381,7 +387,7 @@ cmd = "maturin develop --uv"
 
 [tool.pixi.feature.wasm.dependencies]
 rust-std-wasm32-unknown-unknown = "*"
-nodejs = "~=20.0"
+nodejs = "~=24.5"
 
 [tool.pixi.feature.wasm.tasks.build-wasm]
 cmd = "wasm-pack build src/core -d ../../pkg -- --features 'niffler/wasm'"

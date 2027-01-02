@@ -7,6 +7,7 @@ on:
   merge_group:
   push:
     branches: [latest]
+    # avoid restoring cache on tags to avoid poisoning on publishing
     tags: v*
   workflow_dispatch:
   schedule:
@@ -35,12 +36,12 @@ jobs:
         with:
           target: ${{ matrix.target }}
           args: --release --out dist --find-interpreter --zig --strip
-          sccache: 'true'
+          sccache: ${{ !startsWith(github.ref, 'refs/tags/') }}
           manylinux: auto
           container: 'off'
 
       - name: Upload wheels
-        uses: actions/upload-artifact@v7.0.1
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: wheel-${{ matrix.target }}
           path: dist
@@ -53,17 +54,16 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-          architecture: ${{ matrix.target }}
 
       - name: Build wheels
         uses: PyO3/maturin-action@v1
         with:
           target: x64
           args: --release --out dist --find-interpreter
-          sccache: 'true'
+          sccache: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
       - name: Upload wheels
-        uses: actions/upload-artifact@v7.0.1
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: wheel-win64
           path: dist

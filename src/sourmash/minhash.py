@@ -855,25 +855,50 @@ class MinHash(RustObject):
             lib.kmerminhash_similarity, other._get_objptr(), False, downsample
         )
 
+    def braycurtis_similarity(self, other, downsample=False):
+        "Calculate abundance-aware Bray-Curtis similarity."
+        if not (self.track_abundance and other.track_abundance):
+            raise TypeError(
+                "Error: Bray-Curtis similarity requires both sketches to track hash abundance."
+            )
+        if not (self.scaled and other.scaled):
+            raise TypeError("Error: Bray-Curtis similarity requires scaled sketches.")
+
+        return self._methodcall(
+            lib.kmerminhash_braycurtis,
+            other._get_objptr(),
+            downsample or self.scaled != other.scaled,
+        )
+
     def is_compatible(self, other):
         return self._methodcall(lib.kmerminhash_is_compatible, other._get_objptr())
 
     def contained_by(self, other, downsample=False):
         """
         Calculate how much of self is contained by other.
+
+        If downsample is True, both sketches are first downsampled to the
+        larger of the two scaled values, so that the denominator matches the
+        scale the common hashes were counted at.
         """
         if not (self.scaled and other.scaled):
             raise TypeError(
                 "Error: can only calculate containment for scaled MinHashes"
             )
-        denom = len(self)
+        self_mh = self
+        other_mh = other
+        if downsample:
+            scaled = max(self.scaled, other.scaled)
+            self_mh = self.downsample(scaled=scaled)
+            other_mh = other.downsample(scaled=scaled)
+        denom = len(self_mh)
         if not denom:
             return 0.0
         total_denom = float(
-            denom * self.scaled
+            denom * self_mh.scaled
         )  # would be better if hll estimate - see #1798
-        bias_factor = 1.0 - (1.0 - 1.0 / self.scaled) ** total_denom
-        containment = self.count_common(other, downsample) / (denom * bias_factor)
+        bias_factor = 1.0 - (1.0 - 1.0 / self_mh.scaled) ** total_denom
+        containment = self_mh.count_common(other_mh) / (denom * bias_factor)
         # debiasing containment can lead to vals outside of 0-1 range. constrain.
         if containment >= 1:
             return 1.0
@@ -943,21 +968,29 @@ class MinHash(RustObject):
     def max_containment(self, other, downsample=False):
         """
         Calculate maximum containment.
+
+        If downsample is True, both sketches are first downsampled to the
+        larger of the two scaled values, so that the denominator matches the
+        scale the common hashes were counted at.
         """
         if not (self.scaled and other.scaled):
             raise TypeError(
                 "Error: can only calculate containment for scaled MinHashes"
             )
-        min_denom = min((len(self), len(other)))
+        self_mh = self
+        other_mh = other
+        if downsample:
+            scaled = max(self.scaled, other.scaled)
+            self_mh = self.downsample(scaled=scaled)
+            other_mh = other.downsample(scaled=scaled)
+        min_denom = min((len(self_mh), len(other_mh)))
         if not min_denom:
             return 0.0
         total_denom = float(
-            min_denom * self.scaled
+            min_denom * self_mh.scaled
         )  # would be better if hll estimate - see #1798
-        bias_factor = 1.0 - (1.0 - 1.0 / self.scaled) ** total_denom
-        max_containment = self.count_common(other, downsample) / (
-            min_denom * bias_factor
-        )
+        bias_factor = 1.0 - (1.0 - 1.0 / self_mh.scaled) ** total_denom
+        max_containment = self_mh.count_common(other_mh) / (min_denom * bias_factor)
         # debiasing containment can lead to vals outside of 0-1 range. constrain.
         if max_containment >= 1:
             return 1.0

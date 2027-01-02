@@ -1780,6 +1780,55 @@ def test_remove_minhash(track_abundance):
     assert original_sig.md5sum() == tested_sig.md5sum()
 
 
+@pytest.mark.parametrize("n_hashes", [5, 20])
+def test_remove_minhash_from_itself(track_abundance, n_hashes):
+    mh = MinHash(0, 10, track_abundance=track_abundance, scaled=1)
+    empty_mh = MinHash(0, 10, track_abundance=track_abundance, scaled=1)
+    mh.add_many(range(n_hashes))
+    assert len(mh) == n_hashes
+    signature.SourmashSignature(mh).md5sum()
+
+    mh.remove_many(mh)
+
+    assert len(mh) == 0
+    assert mh.hashes == {}
+    empty_sig = signature.SourmashSignature(empty_mh)
+    assert signature.SourmashSignature(mh).md5sum() == empty_sig.md5sum()
+
+
+@pytest.mark.parametrize("n_hashes", [5, 20])
+def test_add_minhash_to_itself(track_abundance, n_hashes):
+    mh = MinHash(0, 10, track_abundance=track_abundance, scaled=1)
+    if track_abundance:
+        mh.set_abundances({h: 3 for h in range(n_hashes)})
+    else:
+        mh.add_many(range(n_hashes))
+
+    mh.add_many(mh)
+
+    abundance = 4 if track_abundance else 1
+    assert mh.hashes == {h: abundance for h in range(n_hashes)}
+
+
+@pytest.mark.parametrize("n_hashes", [5, 20])
+def test_merge_minhash_with_itself(track_abundance, n_hashes):
+    mh = MinHash(0, 10, track_abundance=track_abundance, scaled=1)
+    if track_abundance:
+        mh.set_abundances({h: 3 for h in range(n_hashes)})
+    else:
+        mh.add_many(range(n_hashes))
+
+    mh.merge(mh)
+
+    abundance = 6 if track_abundance else 1
+    assert mh.hashes == {h: abundance for h in range(n_hashes)}
+
+    mh += mh
+
+    abundance = 12 if track_abundance else 1
+    assert mh.hashes == {h: abundance for h in range(n_hashes)}
+
+
 def test_add_many(track_abundance):
     a = MinHash(0, 10, track_abundance=track_abundance, scaled=scaled8)
     b = MinHash(0, 10, track_abundance=track_abundance, scaled=scaled8)
@@ -2495,6 +2544,52 @@ def test_avg_containment_equal():
     assert mh2.contained_by(mh1) == 1
     assert mh1.avg_containment(mh2) == 1
     assert mh2.avg_containment(mh1) == 1
+
+
+def test_contained_by_downsample_mixed_scales():
+    # downsample=True must downsample BOTH sketches before computing the
+    # containment denominator. See issue #4029.
+    mh1 = MinHash(0, 31, scaled=100)
+    mh2 = MinHash(0, 31, scaled=1000)
+
+    # 4 hashes below the scaled=1000 max_hash, plus 6 that only exist at
+    # scaled=100.
+    mh1.add_many([10, 20, 30, 40] + [10**17 + i for i in range(6)])
+    mh2.add_many([10, 20, 30, 40] + list(range(50, 66)))
+
+    mh1_ds = mh1.downsample(scaled=1000)
+    assert len(mh1) == 10
+    assert len(mh1_ds) == 4
+
+    # downsample=True must match downsampling explicitly first.
+    assert mh1.contained_by(mh2, downsample=True) == mh1_ds.contained_by(mh2)
+    # the opposite direction starts at the coarser scale and is unchanged.
+    assert mh2.contained_by(mh1, downsample=True) == mh2.contained_by(mh1_ds)
+
+
+def test_max_containment_downsample_mixed_scales():
+    mh1 = MinHash(0, 31, scaled=100)
+    mh2 = MinHash(0, 31, scaled=1000)
+    mh1.add_many([10, 20, 30, 40] + [10**17 + i for i in range(6)])
+    mh2.add_many([10, 20, 30, 40] + list(range(50, 66)))
+
+    mh1_ds = mh1.downsample(scaled=1000)
+    assert len(mh1) == 10
+    assert len(mh1_ds) == 4
+
+    assert mh1.max_containment(mh2, downsample=True) == mh1_ds.max_containment(mh2)
+    assert mh2.max_containment(mh1, downsample=True) == mh2.max_containment(mh1_ds)
+
+
+def test_avg_containment_downsample_mixed_scales():
+    mh1 = MinHash(0, 31, scaled=100)
+    mh2 = MinHash(0, 31, scaled=1000)
+    mh1.add_many([10, 20, 30, 40] + [10**17 + i for i in range(6)])
+    mh2.add_many([10, 20, 30, 40] + list(range(50, 66)))
+
+    mh1_ds = mh1.downsample(scaled=1000)
+    avg_ds = (mh1_ds.contained_by(mh2) + mh2.contained_by(mh1_ds)) / 2
+    assert mh1.avg_containment(mh2, downsample=True) == avg_ds
 
 
 def test_frozen_and_mutable_1(track_abundance):

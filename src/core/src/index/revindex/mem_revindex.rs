@@ -21,7 +21,7 @@ use crate::index::{GatherResult, Index, SigCounter};
 use crate::prelude::*;
 use crate::signature::{Signature, SigsTrait};
 use crate::sketch::Sketch;
-use crate::sketch::minhash::{KmerMinHash, KmerMinHashBTree};
+use crate::sketch::minhash::KmerMinHash;
 
 pub struct MemRevIndex {
     linear: LinearIndex,
@@ -289,7 +289,7 @@ impl RevIndexOps for MemRevIndex {
         let match_size = usize::MAX;
         let mut matches = vec![];
 
-        let mut running_query = KmerMinHashBTree::from(orig_query.clone());
+        let mut running_query = orig_query.clone();
         while match_size > threshold && !cg.is_empty() {
             let next_match = cg.peek(threshold);
             if next_match.is_none() {
@@ -299,25 +299,24 @@ impl RevIndexOps for MemRevIndex {
 
             // eprintln!("dataset_id: {} {}", dataset_id, match_size);
 
-            let query_mh = KmerMinHash::from(running_query.clone());
             let result = self.linear.gather_round(
                 dataset_id,
                 match_size,
-                &query_mh,
+                &running_query,
                 matches.len(),
                 orig_query,
             )?;
             if let Some(Sketch::MinHash(match_mh)) =
                 result.match_.select_sketch(self.linear.template())
             {
-                let (matched_hashes, _) = match_mh.intersection(&query_mh)?;
+                let (matched_hashes, _) = match_mh.intersection(&running_query)?;
                 let mut isect_mh = match_mh.clone();
                 isect_mh.clear();
                 isect_mh.add_many(&matched_hashes)?;
 
                 cg.consume(&isect_mh);
                 matches.push(result);
-                running_query.remove_many(isect_mh.iter_mins().copied())?;
+                running_query.remove_from(&isect_mh)?;
             } else {
                 unimplemented!()
             }
@@ -329,8 +328,10 @@ impl RevIndexOps for MemRevIndex {
         Ok(module::RevIndex::Mem(self))
     }
 
-    fn check(&self, _quick: bool) -> DbStats {
-        unimplemented!()
+    fn check(&self, _quick: bool) -> Result<DbStats> {
+        Err(crate::Error::Internal {
+            message: "check is not available for a memory index".into(),
+        })
     }
 
     fn compact(&self) {}
@@ -464,6 +465,18 @@ mod test {
 
         assert_eq!(index.colors.len(), 3);
 
+        Ok(())
+    }
+
+    #[test]
+    fn check_refuses_a_memory_index() -> Result<()> {
+        let selection = Selection::builder().ksize(31).scaled(10000).build();
+        let sigs =
+            ["../../tests/test-data/gather/GCF_000006945.2_ASM694v2_genomic.fna.gz.sig".into()];
+        let module::RevIndex::Mem(index) = MemRevIndex::new(&sigs, &selection, 0, None)? else {
+            unreachable!()
+        };
+        assert!(index.check(true).is_err());
         Ok(())
     }
 
@@ -937,11 +950,11 @@ mod test {
 
         // also do a basic test of containment with picklists -
         let counter = index.counter_for_query(&query, Some(pl.clone()))?;
-        let matches = index.matches_from_counter(counter, 0);
+        let matches = index.matches_from_counter(counter, 0)?;
         assert_eq!(matches, [("NC_003197.2 Salmonella enterica subsp. enterica serovar Typhimurium str. LT2, complete genome".into(), 485)]);
 
         let counter = index.counter_for_query(&query, Some(pl))?;
-        let records = index.records_from_counter(counter, 0);
+        let records = index.records_from_counter(counter, 0)?;
         assert_eq!(records.len(), 1);
 
         Ok(())

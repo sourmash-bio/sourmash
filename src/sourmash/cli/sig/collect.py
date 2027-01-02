@@ -44,7 +44,7 @@ def subparser(subparsers):
     subparser.add_argument(
         "-F",
         "--manifest-format",
-        help="format of manifest output file; default is 'csv')",
+        help="manifest output format (defaults to '%(default)s')",
         default="sql",
         choices=["csv", "sql"],
     )

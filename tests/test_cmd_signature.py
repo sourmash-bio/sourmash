@@ -788,6 +788,33 @@ def test_sig_inflate_4_picklist(runtmp):
     assert actual_inflate_sig.minhash == test_mh
 
 
+def test_sig_inflate_abund_needs_flatten(runtmp):
+    # sigs that already have abundances are refused without --flatten
+    sig47 = utils.get_test_data("track_abund/47.fa.sig")
+    sig63 = utils.get_test_data("track_abund/63.fa.sig")
+
+    with pytest.raises(SourmashCommandFailed) as exc:
+        runtmp.run_sourmash("sig", "inflate", sig47, sig63)
+
+    assert "use --flatten" in str(exc.value)
+
+
+def test_sig_inflate_abund_flatten(runtmp):
+    # --flatten gives the same result as flattening first
+    sig47 = utils.get_test_data("track_abund/47.fa.sig")
+    sig63 = utils.get_test_data("track_abund/63.fa.sig")
+    runtmp.run_sourmash("sig", "inflate", sig47, sig63, "--flatten")
+    actual = load_one_signature_from_json(runtmp.last_result.out)
+
+    runtmp.run_sourmash("sig", "flatten", sig63, "-o", "flat.sig")
+    runtmp.run_sourmash("sig", "inflate", sig47, "flat.sig")
+    expected = load_one_signature_from_json(runtmp.last_result.out)
+
+    assert actual.minhash.track_abundance
+    assert actual.name == expected.name
+    assert actual.minhash == expected.minhash
+
+
 def test_sig_inflate_5_bad_moltype(runtmp):
     # should fail when no signatures match moltype
     sig47 = utils.get_test_data("track_abund/47.fa.sig")
@@ -4051,21 +4078,57 @@ def test_sig_overlap_abund(runtmp):
 
 
 def test_sig_overlap_num(runtmp):
-    # test sig overlap with num signatures
+    # sig overlap should fail cleanly on num MinHash sketches
     c = runtmp
-    # get overlap details
     sig47 = utils.get_test_data("num/47.fa.sig")
     sig63 = utils.get_test_data("num/63.fa.sig")
-    c.run_sourmash("sig", "overlap", sig47, sig63, "-k", "31")
-    out = c.last_result.out
-    print(out)
-    # md5s
-    assert "091475b51432957736461bed0a02937f" in out
-    assert "89dc40f63698afbf06e3db9d3c9c3dd8" in out
 
-    assert "jaccard similarity:          0.35000" in out
-    assert "containment and ANI not available (signatures are not scaled)"
-    assert "number of hashes in common:  247"
+    with pytest.raises(SourmashCommandFailed):
+        c.run_sourmash("sig", "overlap", sig47, sig63, "-k", "31")
+
+    assert c.last_result.status == -1
+    assert (
+        "ERROR: 'sig overlap' requires scaled (FracMinHash) sketches and "
+        "does not support num MinHash sketches." in c.last_result.err
+    )
+    assert c.last_result.out == ""
+
+
+def test_sig_overlap_num_abund(runtmp):
+    # sig overlap should fail cleanly on num MinHash sketches with abundance
+    mh = sourmash.MinHash(50, 31, track_abundance=True)
+    mh.set_abundances({11: 3, 12: 4})
+    path = runtmp.output("num-abund.sig")
+    with open(path, "wb") as fp:
+        save_signatures_to_json([sourmash.SourmashSignature(mh)], fp)
+
+    with pytest.raises(SourmashCommandFailed):
+        runtmp.run_sourmash("sig", "overlap", path, path)
+
+    assert runtmp.last_result.status == -1
+    assert (
+        "ERROR: 'sig overlap' requires scaled (FracMinHash) sketches and "
+        "does not support num MinHash sketches." in runtmp.last_result.err
+    )
+    assert runtmp.last_result.out == ""
+
+
+@pytest.mark.parametrize("swap", [False, True])
+def test_sig_overlap_mixed_num_and_scaled(runtmp, swap):
+    # sig overlap should fail cleanly when either signature is a num MinHash
+    num_sig = utils.get_test_data("num/47.fa.sig")
+    scaled_sig = utils.get_test_data("63.fa.sig")
+    first, second = (scaled_sig, num_sig) if swap else (num_sig, scaled_sig)
+
+    with pytest.raises(SourmashCommandFailed):
+        runtmp.run_sourmash("sig", "overlap", first, second, "-k", "31")
+
+    assert runtmp.last_result.status == -1
+    assert (
+        "ERROR: 'sig overlap' requires scaled (FracMinHash) sketches and "
+        "does not support num MinHash sketches." in runtmp.last_result.err
+    )
+    assert runtmp.last_result.out == ""
 
 
 @utils.in_tempdir
@@ -4113,6 +4176,21 @@ def test_import_export_2(c):
     compare = load_one_signature_from_json(sig1, ksize=21, select_moltype="DNA")
 
     assert imported.minhash == compare.minhash
+
+
+def test_sig_ingest_multiple_csv_files(runtmp):
+    first = _write_file(
+        runtmp, "first.csv", ["murmur64,42,31,a,11 12", "murmur64,42,31,b,21 22"]
+    )
+    second = _write_file(runtmp, "second.csv", ["murmur64,42,31,c,31 32"])
+
+    runtmp.sourmash("sig", "ingest", "--csv", first, second)
+    sigs = load_signatures_from_json(runtmp.last_result.out)
+    assert sorted((s.filename, sorted(s.minhash.hashes)) for s in sigs) == [
+        ("a", [11, 12]),
+        ("b", [21, 22]),
+        ("c", [31, 32]),
+    ]
 
 
 def test_import_mash_csv_to_sig(runtmp):
