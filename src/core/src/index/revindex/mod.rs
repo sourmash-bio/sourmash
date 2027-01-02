@@ -103,13 +103,16 @@ pub trait RevIndexOps {
             .collect()
     }
 
-    fn records_from_counter(&self, counter: SigCounter, threshold: usize) -> Result<Vec<&Record>> {
+    fn records_from_counter(&self, counter: SigCounter, threshold: usize) -> Result<Vec<(&Record, usize)>> {
         counter
             .most_common()
             .into_iter()
             .filter(|(_, size)| *size >= threshold)
-            .map(|(dataset_id, _)| self.collection().record_for_dataset(dataset_id))
-            .collect()
+            .map(|(dataset_id, size)| {
+                let row = self.collection().record_for_dataset(dataset_id)?;
+                Ok((row, size))
+            })
+        .collect()
     }
 
     fn prepare_gather_counters(
