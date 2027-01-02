@@ -3,6 +3,7 @@
 import json
 import shutil
 import os
+import zipfile
 
 import pytest
 
@@ -1306,3 +1307,17 @@ def test_load_fail_on_file_not_dir(runtmp):
 
     with pytest.raises(ValueError):
         SBT.load(runtmp.output("foo/bar.sbt.json"))
+
+
+def test_zipstorage_close_appends_new_data_to_existing_zip(runtmp):
+    # closing must write new entries into an already existing zip file
+    location = runtmp.output("existing.zip")
+    with zipfile.ZipFile(location, "x") as zf:
+        zf.writestr("other.txt", b"keep")
+
+    with ZipStorage(location, mode="w") as storage:
+        storage.save("new.txt", b"added")
+
+    with zipfile.ZipFile(location) as zf:
+        assert zf.read("other.txt") == b"keep"
+        assert zf.read("new.txt") == b"added"

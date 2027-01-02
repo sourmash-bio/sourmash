@@ -394,12 +394,10 @@ class _RwZipStorage(Storage):
                     # Since there is no duplicated data, we can
                     # reopen self.zipfile in append mode and write the new data
                     self.zipfile.close()
-                    if keep_closed:
-                        raise Exception("unexpected error")  # noqa: TRY002
-                    else:
-                        zf = zipfile.ZipFile(
-                            self.path, mode="a", compression=zipfile.ZIP_STORED
-                        )
+                    # if keep_closed, close() closes this after we return
+                    zf = zipfile.ZipFile(
+                        self.path, mode="a", compression=zipfile.ZIP_STORED
+                    )
                     for item in new_data:
                         self._write_to_zf(zf, item, self.bufferzip.read(item))
                     self.zipfile = zf
