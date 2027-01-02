@@ -38,6 +38,7 @@ from . import sig as signature
 from . import sketch
 from . import storage
 from . import tax
+from . import tax as taxonomy
 from . import scripts
 
 
