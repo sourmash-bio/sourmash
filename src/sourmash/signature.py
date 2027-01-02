@@ -382,27 +382,29 @@ def _detect_input_type(data):
 
     Checks for:
      - Python file-like objects
+     - filename
      - JSON text (uncompressed sigs)
      - Compressed memory buffers
-     - filename
     """
     if (
         hasattr(data, "read") or hasattr(data, "fileno") or hasattr(data, "mode")
     ):  # file-like object
         return SigInput.FILE_LIKE
-    elif hasattr(data, "find"):  # check if it is uncompressed sig
+
+    # check for a filename first: a path may contain "sourmash_signature"
+    try:
+        if os.path.exists(data):
+            return SigInput.PATH
+    except (ValueError, TypeError):  # not usable as a filename
+        pass
+
+    if hasattr(data, "find"):  # check if it is uncompressed sig
         try:
             if data.find("sourmash_signature") > 0:
                 return SigInput.BUFFER
         except TypeError:
             if data.find(b"sourmash_signature") > 0 or data.startswith(b"\x1f\x8b"):
                 return SigInput.BUFFER
-
-    try:
-        if os.path.exists(data):  # filename
-            return SigInput.PATH
-    except (ValueError, TypeError):  # No idea...
-        return SigInput.UNKNOWN
 
     return SigInput.UNKNOWN
 
